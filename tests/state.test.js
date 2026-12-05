@@ -4,14 +4,16 @@ import {
   activeChat,
   addCharacter,
   addMessage,
+  addProject,
   createInitialState,
+  toggleProject,
   unreadCount,
 } from "../src/state.js";
 
 test("initial state selects a chat and keeps several chats available", () => {
   const state = createInitialState();
 
-  assert.equal(activeChat(state).id, "settings-polish");
+  assert.equal(activeChat(state).id, "email-fix");
   assert.equal(state.chats.length, 3);
   assert.equal(unreadCount(state), 1);
 });
@@ -34,7 +36,7 @@ test("blank character names are ignored", () => {
 
 test("messages are appended only to the addressed chat", () => {
   const state = createInitialState();
-  const next = addMessage(state, "settings-polish", {
+  const next = addMessage(state, "email-fix", {
     id: "message-1",
     role: "user",
     kind: "text",
@@ -45,4 +47,28 @@ test("messages are appended only to the addressed chat", () => {
   assert.equal(activeChat(next).messages.at(-1).text, "Show me the draft");
   assert.equal(next.chats[1].messages.length, state.chats[1].messages.length);
   assert.equal(state.chats[0].messages.length, 2);
+});
+
+test("projects group chats and can be collapsed independently", () => {
+  const state = createInitialState();
+  const next = toggleProject(state, "pocket-familiar");
+
+  assert.equal(state.projects[0].expanded, true);
+  assert.equal(next.projects[0].expanded, false);
+  assert.ok(state.chats.every((chat) => chat.projectId === "pocket-familiar"));
+});
+
+test("adding a project trims its name and preserves existing groups", () => {
+  const state = createInitialState();
+  const next = addProject(state, "  Portfolio  ", "portfolio");
+
+  assert.equal(next.projects.at(-1).name, "Portfolio");
+  assert.equal(next.projects.at(-1).expanded, true);
+  assert.equal(state.projects.length, 3);
+});
+
+test("blank project names are ignored", () => {
+  const state = createInitialState();
+
+  assert.equal(addProject(state, "   "), state);
 });

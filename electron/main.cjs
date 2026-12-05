@@ -4,8 +4,8 @@ const { app, BrowserWindow, ipcMain, screen } = require("electron");
 
 const APP_ROOT = path.resolve(__dirname, "..");
 const WINDOW_SIZES = {
-  expanded: { width: 1080, height: 700 },
-  collapsed: { width: 136, height: 144 },
+  expanded: { width: 900, height: 600 },
+  collapsed: { width: 104, height: 92 },
 };
 
 let mainWindow;
@@ -24,27 +24,35 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(createMainWindow);
 }
 
-function positionAtBottomRight(size, referenceBounds) {
+function positionForState(size, referenceBounds, center = false, alignLeft = false) {
   const reference = referenceBounds ?? screen.getPrimaryDisplay().workArea;
   const display = screen.getDisplayMatching(reference);
   const { x, y, width, height } = display.workArea;
   return {
-    x: Math.round(x + width - size.width - 22),
-    y: Math.round(y + height - size.height - 22),
+    x: Math.round(
+      center
+        ? x + (width - size.width) / 2
+        : alignLeft
+          ? x + 24
+          : x + width - size.width - 24,
+    ),
+    y: Math.round(y + (center ? (height - size.height) / 2 : height - size.height - 24)),
     ...size,
   };
 }
 
 function createMainWindow() {
-  const initialBounds = positionAtBottomRight(WINDOW_SIZES.expanded);
+  const initialBounds = positionForState(WINDOW_SIZES.expanded);
   mainWindow = new BrowserWindow({
     ...initialBounds,
     show: false,
     frame: false,
     transparent: true,
     backgroundColor: "#00000000",
-    resizable: false,
-    maximizable: false,
+    resizable: true,
+    maximizable: true,
+    minWidth: 900,
+    minHeight: 600,
     minimizable: true,
     alwaysOnTop: true,
     skipTaskbar: false,
@@ -71,20 +79,39 @@ function createMainWindow() {
   });
   mainWindow.webContents.on("will-attach-webview", (event) => event.preventDefault());
   mainWindow.on("ready-to-show", () => mainWindow.show());
+  mainWindow.on("minimize", (event) => {
+    event.preventDefault();
+    setWindowExpanded(false);
+    mainWindow.webContents.send("companion:collapsed");
+  });
   mainWindow.on("closed", () => {
     mainWindow = undefined;
   });
   mainWindow.loadFile(path.join(APP_ROOT, "index.html"));
 }
 
+function setWindowExpanded(expanded) {
+  if (!mainWindow) return false;
+  const size = expanded ? WINDOW_SIZES.expanded : WINDOW_SIZES.collapsed;
+  if (mainWindow.isMaximized()) mainWindow.unmaximize();
+  mainWindow.setMinimumSize(expanded ? 900 : 72, expanded ? 600 : 72);
+  mainWindow.setBounds(positionForState(size, mainWindow.getBounds()));
+  mainWindow.show();
+  mainWindow.setAlwaysOnTop(true, "floating");
+  return true;
+}
+
 ipcMain.handle("companion:set-expanded", (event, expanded) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) return false;
   if (typeof expanded !== "boolean") return false;
 
-  const size = expanded ? WINDOW_SIZES.expanded : WINDOW_SIZES.collapsed;
-  mainWindow.setBounds(positionAtBottomRight(size, mainWindow.getBounds()));
-  mainWindow.show();
-  mainWindow.setAlwaysOnTop(true, "floating");
+  return setWindowExpanded(expanded);
+});
+
+ipcMain.handle("companion:toggle-maximize", (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return false;
+  if (mainWindow.isMaximized()) mainWindow.unmaximize();
+  else mainWindow.maximize();
   return true;
 });
 

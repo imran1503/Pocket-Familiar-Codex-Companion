@@ -1,17 +1,21 @@
 # Pocket Familiar: Codex Companion
 
-A Windows desktop companion concept for Codex: a familiar stays on your desktop,
-then expands into a multi-chat panel so replies and task progress are visible
-without opening a separate chat window.
+A Windows desktop companion concept for Codex, based on the attached Raiden Ei
+design: an ornamental plum-and-gold chat window with the familiar seated beside
+your chat list, then a compact pet icon when collapsed.
 
 ## Current draft
 
 This is an Electron desktop app, not a browser-hosted web app. It creates a
 frameless, transparent, always-on-top desktop window with a pet-only collapsed
-state and an expanded multi-chat panel.
+state and an expanded multi-chat panel. Raiden Ei and Navia have matching
+character art; the selected familiar appears in the sidebar, settings, and
+collapsed icon.
 
-The current chats and replies are **sample preview content**. The app does not
-connect to Codex yet.
+The Projects sidebar groups the sample chats into expandable projects. Project
+groups, the selected chat, and familiar preferences persist locally; sample
+conversation messages reset on restart. All chat content is **sample preview
+content**; the app does not connect to Codex yet.
 
 ## Run on Windows
 
@@ -22,8 +26,9 @@ npm install
 npm start
 ```
 
-The companion opens in the lower-right corner. Use the minus button to collapse
-to the pet and click the pet to expand. The close button quits the app.
+The expanded window opens at the lower-right. Use the minus button to collapse
+to the pet, then click the familiar to expand it again. Use the project heading
+plus button to add a local project group. The close button quits the app.
 
 ## Development
 

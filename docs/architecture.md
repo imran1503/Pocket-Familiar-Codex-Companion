@@ -6,15 +6,18 @@ Pocket Familiar is an Electron desktop application. Electron's main process owns
 the frameless, transparent, always-on-top window. The renderer is local HTML, CSS,
 and JavaScript loaded from disk; the app does not start a local HTTP server.
 
-The preload bridge exposes two narrow operations: resize between the expanded
-chat panel and collapsed familiar, and quit the app. The renderer has no Node.js
-access. Context isolation and Chromium sandboxing are enabled.
+The preload bridge exposes a narrow API to resize between the expanded chat
+panel and collapsed familiar, maximize the window, quit the app, and receive a
+collapse event. The renderer has no Node.js access. Context isolation and
+Chromium sandboxing are enabled.
 
 ## Current draft
 
-The chat list and replies are sample data held in memory. The app does not connect
-to Codex or an AI service yet. Character presets affect the companion's appearance
-independently from chat/task state.
+The sidebar groups sample chats under expandable project rows. Project groups,
+the selected chat, and familiar preferences persist in renderer local storage;
+sample conversation messages remain in memory and reset on restart. The app does
+not connect to Codex or an AI service yet. Raiden Ei and Navia use transparent
+local art assets shared between the sidebar, picker, and collapsed pet.
 
 ## Planned Codex integration
 

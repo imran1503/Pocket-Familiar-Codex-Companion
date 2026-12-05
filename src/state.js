@@ -1,69 +1,115 @@
 export const characterPresets = [
-  { id: "ei", name: "Raiden Ei", icon: "✦", color: "violet" },
-  { id: "navia", name: "Navia", icon: "✿", color: "gold" },
+  {
+    id: "ei",
+    name: "Raiden Ei",
+    icon: "✦",
+    color: "violet",
+    asset: "assets/raiden-ei-familiar.png",
+  },
+  {
+    id: "navia",
+    name: "Navia",
+    icon: "✿",
+    color: "gold",
+    asset: "assets/navia-familiar.png",
+  },
 ];
 
 export function createInitialState() {
   return {
     expanded: true,
-    activeChatId: "settings-polish",
+    activeChatId: "email-fix",
     activeCharacterId: "ei",
     settingsOpen: false,
     characters: [...characterPresets],
+    projects: [
+      {
+        id: "pocket-familiar",
+        name: "Pocket Familiar Codex Companion",
+        expanded: true,
+      },
+      { id: "dmv-project", name: "DMV Project", expanded: false },
+      { id: "linkedin", name: "LinkedIn", expanded: false },
+    ],
     chats: [
       {
-        id: "settings-polish",
-        title: "Polish the settings screen",
-        status: "working",
+        id: "email-fix",
+        projectId: "pocket-familiar",
+        title: "Email fix",
+        icon: "✉",
+        status: "needs-input",
         updated: "now",
         messages: [
           {
-            id: "welcome",
-            role: "assistant",
+            id: "request",
+            role: "user",
             kind: "text",
-            text: "I’m reviewing the settings screen now. I’ll check the layout, labels, and keyboard flow, then suggest a focused set of changes.",
-            time: "10:42",
+            text: "Can you help me fix this email? It’s a bit too casual. Keep it polite, concise, and professional: “hey, can we push the meeting to friday? things are a bit tight on my end.”",
+            time: "10:24",
           },
           {
-            id: "progress-1",
+            id: "reply",
+            role: "assistant",
+            kind: "text",
+            text: "Here’s a polished, professional version of your email:\n\n“Hello,\nWould it be possible to reschedule the meeting to Friday? I’m currently working through a few time-sensitive items and would appreciate the additional time.\nThank you for your understanding.”\n\nThis keeps your request polite and professional, clearly states the reason, and remains concise.",
+            time: "10:24",
+          },
+        ],
+      },
+      {
+        id: "weekly-plan",
+        projectId: "pocket-familiar",
+        title: "Weekly plan",
+        icon: "▦",
+        status: "ready",
+        updated: "8m",
+        messages: [
+          {
+            id: "weekly-1",
+            role: "assistant",
+            kind: "text",
+            text: "Your week is grouped into focus blocks, meetings, and time to catch up.",
+            time: "10:16",
+          },
+        ],
+      },
+      {
+        id: "research",
+        projectId: "pocket-familiar",
+        title: "Research",
+        icon: "◇",
+        status: "running",
+        updated: "2m",
+        messages: [
+          {
+            id: "research-1",
             role: "assistant",
             kind: "progress",
-            text: "Looking through the settings components",
-            time: "10:43",
-          },
-        ],
-      },
-      {
-        id: "fix-tests",
-        title: "Fix the failing tests",
-        status: "waiting",
-        updated: "4m",
-        messages: [
-          {
-            id: "fix-tests-1",
-            role: "assistant",
-            kind: "text",
-            text: "I found the failing test. The expected value is out of date after the recent rename.",
-            time: "10:38",
-          },
-        ],
-      },
-      {
-        id: "readme",
-        title: "Update the README",
-        status: "done",
-        updated: "Yesterday",
-        messages: [
-          {
-            id: "readme-1",
-            role: "assistant",
-            kind: "text",
-            text: "The install steps and screenshots are updated. I also added a short troubleshooting section.",
-            time: "Yesterday",
+            text: "Gathering sources and summarizing the key findings",
+            time: "10:22",
           },
         ],
       },
     ],
+  };
+}
+
+export function toggleProject(state, projectId) {
+  return {
+    ...state,
+    projects: state.projects.map((project) =>
+      project.id === projectId ? { ...project, expanded: !project.expanded } : project,
+    ),
+  };
+}
+
+export function addProject(state, name, id = `project-${Date.now()}`) {
+  const cleanName = name.trim();
+  if (!cleanName) return state;
+
+  return {
+    ...state,
+    projects: [...state.projects, { id, name: cleanName, expanded: true }],
   };
 }
 
@@ -72,7 +118,7 @@ export function activeChat(state) {
 }
 
 export function unreadCount(state) {
-  return state.chats.filter((chat) => chat.status === "waiting").length;
+  return state.chats.filter((chat) => chat.status === "needs-input").length;
 }
 
 export function addCharacter(state, name, id = `custom-${Date.now()}`) {
@@ -84,6 +130,7 @@ export function addCharacter(state, name, id = `custom-${Date.now()}`) {
     name: cleanName,
     icon: cleanName.slice(0, 1).toUpperCase(),
     color: "mint",
+    asset: null,
   };
   return {
     ...state,
