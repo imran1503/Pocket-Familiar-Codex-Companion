@@ -21,6 +21,7 @@ export function createInitialState() {
     activeChatId: "email-fix",
     activeCharacterId: "ei",
     settingsOpen: false,
+    projectDialogOpen: false,
     characters: [...characterPresets],
     projects: [
       {

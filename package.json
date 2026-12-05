@@ -12,11 +12,13 @@
     "start": "electron .",
     "dev": "electron .",
     "test": "node --test",
+    "test:e2e": "node --test tests/projects.e2e.cjs",
     "format": "prettier --write \"**/*.{html,css,js,cjs,json,md}\"",
     "format:check": "prettier --check \"**/*.{html,css,js,cjs,json,md}\""
   },
   "devDependencies": {
     "electron": "^45.6.1",
+    "playwright-core": "^1.65.2",
     "prettier": "^3.10.2"
   }
 }

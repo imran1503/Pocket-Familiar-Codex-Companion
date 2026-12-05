@@ -34,6 +34,7 @@ plus button to add a local project group. The close button quits the app.
 
 ```powershell
 npm test
+npm run test:e2e
 npm run format
 npm run format:check
 ```

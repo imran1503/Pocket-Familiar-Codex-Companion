@@ -171,6 +171,7 @@ function render() {
         </form>
       </main>
     </div>
+    ${state.projectDialogOpen ? renderNewProjectDialog() : ""}
     ${state.settingsOpen ? renderSettings() : ""}
   </section>`;
 
@@ -208,6 +209,24 @@ function renderSettings() {
     </div>
     <div class="settings-foot"><span>More character designs can be added later.</span><button data-action="close-settings">Done</button></div>
   </section></div>`;
+}
+
+function renderNewProjectDialog() {
+  return `<div class="modal-scrim" data-action="close-project-dialog">
+    <section class="settings-modal project-dialog" role="dialog" aria-modal="true" aria-labelledby="new-project-title" data-modal>
+      <button class="modal-close" data-action="close-project-dialog" aria-label="Close">×</button>
+      <div class="modal-eyebrow">PROJECTS</div>
+      <h2 id="new-project-title">New project</h2>
+      <form id="new-project-form">
+        <label class="project-name-label" for="project-name">Project name</label>
+        <input id="project-name" name="name" type="text" maxlength="60" autocomplete="off" required />
+        <div class="settings-foot project-dialog-actions">
+          <button type="button" data-action="close-project-dialog">Cancel</button>
+          <button type="submit">Create project</button>
+        </div>
+      </form>
+    </section>
+  </div>`;
 }
 
 function clockTime() {
@@ -258,8 +277,14 @@ app.addEventListener("click", async (event) => {
   if (action === "quit") await window.companion.quit();
   if (action === "settings") updateState({ ...state, settingsOpen: true });
   if (action === "add-project") {
-    const name = window.prompt("Project name");
-    if (name) updateState(addProject(state, name));
+    updateState({ ...state, projectDialogOpen: true });
+  }
+  if (action === "close-project-dialog") {
+    const modalCloseButton = event.target
+      .closest('[data-action="close-project-dialog"]')
+      ?.closest("[data-modal]");
+    if (event.target.closest("[data-modal]") && !modalCloseButton) return;
+    updateState({ ...state, projectDialogOpen: false });
   }
   if (action === "close-settings") {
     if (event.target.closest("[data-modal]") && !event.target.closest("button")) return;
@@ -272,6 +297,12 @@ app.addEventListener("click", async (event) => {
 });
 
 app.addEventListener("submit", (event) => {
+  if (event.target.id === "new-project-form") {
+    event.preventDefault();
+    const name = event.target.elements.name.value;
+    updateState({ ...addProject(state, name), projectDialogOpen: false });
+    return;
+  }
   if (event.target.id !== "composer") return;
   event.preventDefault();
   const input = event.target.elements.prompt;
