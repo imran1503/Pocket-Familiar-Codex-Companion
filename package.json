@@ -1,0 +1,22 @@
+{
+  "name": "pocket-familiar-codex-companion",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A customizable Windows desktop companion for Codex.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "main": "electron/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "test": "node --test",
+    "format": "prettier --write \"**/*.{html,css,js,cjs,json,md}\"",
+    "format:check": "prettier --check \"**/*.{html,css,js,cjs,json,md}\""
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "prettier": "^3.10.2"
+  }
+}
