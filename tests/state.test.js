@@ -14,7 +14,7 @@ test("initial state selects a chat and keeps several chats available", () => {
   const state = createInitialState();
 
   assert.equal(activeChat(state).id, "email-fix");
-  assert.equal(state.chats.length, 3);
+  assert.equal(state.projects[0].chats.length, 3);
   assert.equal(unreadCount(state), 1);
 });
 
@@ -45,8 +45,8 @@ test("messages are appended only to the addressed chat", () => {
   });
 
   assert.equal(activeChat(next).messages.at(-1).text, "Show me the draft");
-  assert.equal(next.chats[1].messages.length, state.chats[1].messages.length);
-  assert.equal(state.chats[0].messages.length, 2);
+  assert.equal(next.projects[0].chats[1].messages.length, state.projects[0].chats[1].messages.length);
+  assert.equal(state.projects[0].chats[0].messages.length, 2);
 });
 
 test("projects group chats and can be collapsed independently", () => {
@@ -55,7 +55,7 @@ test("projects group chats and can be collapsed independently", () => {
 
   assert.equal(state.projects[0].expanded, true);
   assert.equal(next.projects[0].expanded, false);
-  assert.ok(state.chats.every((chat) => chat.projectId === "pocket-familiar"));
+  assert.equal(state.projects[0].chats.length, 3);
 });
 
 test("adding a project trims its name and preserves existing groups", () => {
@@ -64,6 +64,7 @@ test("adding a project trims its name and preserves existing groups", () => {
 
   assert.equal(next.projects.at(-1).name, "Portfolio");
   assert.equal(next.projects.at(-1).expanded, true);
+  assert.deepEqual(next.projects.at(-1).chats, []);
   assert.equal(state.projects.length, 3);
 });
 

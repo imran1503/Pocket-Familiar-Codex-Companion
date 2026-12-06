@@ -13,11 +13,12 @@ Chromium sandboxing are enabled.
 
 ## Current draft
 
-The sidebar groups sample chats under expandable project rows. Project groups,
-the selected chat, and familiar preferences persist in renderer local storage;
-sample conversation messages remain in memory and reset on restart. The app does
-not connect to Codex or an AI service yet. Raiden Ei and Navia use transparent
-local art assets shared between the sidebar, picker, and collapsed pet.
+The sidebar groups chats under expandable project rows. Each project owns its
+chat records, including messages and status. Projects, chats, expanded state,
+selected chat, and familiar preferences persist in renderer local storage. The
+app does not connect to Codex or an AI service yet. Raiden Ei and Navia use
+transparent local art assets shared between the sidebar, picker, and collapsed
+pet.
 
 ## Planned Codex integration
 

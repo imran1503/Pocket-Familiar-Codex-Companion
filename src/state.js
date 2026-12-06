@@ -28,69 +28,66 @@ export function createInitialState() {
         id: "pocket-familiar",
         name: "Pocket Familiar Codex Companion",
         expanded: true,
-      },
-      { id: "dmv-project", name: "DMV Project", expanded: false },
-      { id: "linkedin", name: "LinkedIn", expanded: false },
-    ],
-    chats: [
-      {
-        id: "email-fix",
-        projectId: "pocket-familiar",
-        title: "Email fix",
-        icon: "✉",
-        status: "needs-input",
-        updated: "now",
-        messages: [
+        chats: [
           {
-            id: "request",
-            role: "user",
-            kind: "text",
-            text: "Can you help me fix this email? It’s a bit too casual. Keep it polite, concise, and professional: “hey, can we push the meeting to friday? things are a bit tight on my end.”",
-            time: "10:24",
+            id: "email-fix",
+            title: "Email fix",
+            icon: "✉",
+            status: "needs-input",
+            updated: "now",
+            messages: [
+              {
+                id: "request",
+                role: "user",
+                kind: "text",
+                text: "Can you help me fix this email? It’s a bit too casual. Keep it polite, concise, and professional: “hey, can we push the meeting to friday? things are a bit tight on my end.”",
+                time: "10:24",
+              },
+              {
+                id: "reply",
+                role: "assistant",
+                kind: "text",
+                text: "Here’s a polished, professional version of your email:\n\n“Hello,\nWould it be possible to reschedule the meeting to Friday? I’m currently working through a few time-sensitive items and would appreciate the additional time.\nThank you for your understanding.”\n\nThis keeps your request polite and professional, clearly states the reason, and remains concise.",
+                time: "10:24",
+              },
+            ],
           },
           {
-            id: "reply",
-            role: "assistant",
-            kind: "text",
-            text: "Here’s a polished, professional version of your email:\n\n“Hello,\nWould it be possible to reschedule the meeting to Friday? I’m currently working through a few time-sensitive items and would appreciate the additional time.\nThank you for your understanding.”\n\nThis keeps your request polite and professional, clearly states the reason, and remains concise.",
-            time: "10:24",
+            id: "weekly-plan",
+            title: "Weekly plan",
+            icon: "▦",
+            status: "ready",
+            updated: "8m",
+            messages: [
+              {
+                id: "weekly-1",
+                role: "assistant",
+                kind: "text",
+                text: "Your week is grouped into focus blocks, meetings, and time to catch up.",
+                time: "10:16",
+              },
+            ],
           },
-        ],
-      },
-      {
-        id: "weekly-plan",
-        projectId: "pocket-familiar",
-        title: "Weekly plan",
-        icon: "▦",
-        status: "ready",
-        updated: "8m",
-        messages: [
           {
-            id: "weekly-1",
-            role: "assistant",
-            kind: "text",
-            text: "Your week is grouped into focus blocks, meetings, and time to catch up.",
-            time: "10:16",
-          },
-        ],
-      },
-      {
-        id: "research",
-        projectId: "pocket-familiar",
-        title: "Research",
-        icon: "◇",
-        status: "running",
-        updated: "2m",
-        messages: [
-          {
-            id: "research-1",
-            role: "assistant",
-            kind: "progress",
-            text: "Gathering sources and summarizing the key findings",
-            time: "10:22",
+            id: "research",
+            title: "Research",
+            icon: "◇",
+            status: "running",
+            updated: "2m",
+            messages: [
+              {
+                id: "research-1",
+                role: "assistant",
+                kind: "progress",
+                text: "Gathering sources and summarizing the key findings",
+                time: "10:22",
+              },
+            ],
           },
         ],
       },
+      { id: "dmv-project", name: "DMV Project", expanded: false, chats: [] },
+      { id: "linkedin", name: "LinkedIn", expanded: false, chats: [] },
     ],
   };
 }
@@ -110,16 +107,20 @@ export function addProject(state, name, id = `project-${Date.now()}`) {
 
   return {
     ...state,
-    projects: [...state.projects, { id, name: cleanName, expanded: true }],
+    projects: [...state.projects, { id, name: cleanName, expanded: true, chats: [] }],
   };
 }
 
+export function allChats(state) {
+  return state.projects.flatMap((project) => project.chats ?? []);
+}
+
 export function activeChat(state) {
-  return state.chats.find((chat) => chat.id === state.activeChatId) ?? null;
+  return allChats(state).find((chat) => chat.id === state.activeChatId) ?? null;
 }
 
 export function unreadCount(state) {
-  return state.chats.filter((chat) => chat.status === "needs-input").length;
+  return allChats(state).filter((chat) => chat.status === "needs-input").length;
 }
 
 export function addCharacter(state, name, id = `custom-${Date.now()}`) {
@@ -143,8 +144,11 @@ export function addCharacter(state, name, id = `custom-${Date.now()}`) {
 export function addMessage(state, chatId, message) {
   return {
     ...state,
-    chats: state.chats.map((chat) =>
-      chat.id === chatId ? { ...chat, messages: [...chat.messages, message] } : chat,
-    ),
+    projects: state.projects.map((project) => ({
+      ...project,
+      chats: (project.chats ?? []).map((chat) =>
+        chat.id === chatId ? { ...chat, messages: [...chat.messages, message] } : chat,
+      ),
+    })),
   };
 }

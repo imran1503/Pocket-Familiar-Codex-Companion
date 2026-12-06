@@ -64,6 +64,12 @@ test("projects expand, select chats, create groups, and persist navigation state
     );
     assert.ok(savedState.projects.some((project) => project.name === "Portfolio"));
     assert.equal(
+      savedState.projects
+        .find((project) => project.id === "pocket-familiar")
+        .chats.find((chat) => chat.id === "email-fix").messages.length,
+      2,
+    );
+    assert.equal(
       savedState.projects.find((project) => project.id === "dmv-project").expanded,
       true,
     );

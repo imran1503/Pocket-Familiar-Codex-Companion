@@ -19,31 +19,40 @@ function restoreState() {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
     if (!saved || !Array.isArray(saved.projects)) return initial;
 
-    const projects = saved.projects.filter(
-      (project) =>
-        project && typeof project.id === "string" && typeof project.name === "string",
+    const sampleChatsByProject = new Map(
+      initial.projects.map((project) => [project.id, project.chats]),
     );
-    const projectIds = new Set(projects.map((project) => project.id));
-    const chats = initial.chats.map((chat) => ({
-      ...chat,
-      projectId: projectIds.has(chat.projectId) ? chat.projectId : projects[0]?.id,
-    }));
+    const projects = saved.projects
+      .filter(
+        (project) =>
+          project && typeof project.id === "string" && typeof project.name === "string",
+      )
+      .map((project) => {
+        // Older saved state persisted project groups without their chats.
+        const chats = Array.isArray(project.chats)
+          ? project.chats
+          : sampleChatsByProject.get(project.id) ?? [];
+        return {
+          ...project,
+          expanded: Boolean(project.expanded),
+          chats: chats.filter(
+            (chat) => chat && typeof chat.id === "string" && typeof chat.title === "string",
+          ),
+        };
+      });
 
     if (!projects.length) return initial;
+    const chats = projects.flatMap((project) => project.chats);
 
     return {
       ...initial,
       ...saved,
       expanded: true,
       settingsOpen: false,
-      projects: projects.map((project) => ({
-        ...project,
-        expanded: Boolean(project.expanded),
-      })),
-      chats,
+      projects,
       activeChatId: chats.some((chat) => chat.id === saved.activeChatId)
         ? saved.activeChatId
-        : chats[0].id,
+        : chats[0]?.id ?? null,
       characters: Array.isArray(saved.characters) ? saved.characters : initial.characters,
     };
   } catch {
@@ -95,7 +104,7 @@ function renderCharacter(character, className = "") {
 }
 
 function renderProject(project) {
-  const chats = state.chats.filter((item) => item.projectId === project.id);
+  const chats = project.chats ?? [];
   const attentionCount = chats.filter((item) => item.status === "needs-input").length;
   return `<section class="project-group">
     <button class="project-row" data-project-toggle="${escapeHtml(project.id)}" aria-expanded="${project.expanded}">

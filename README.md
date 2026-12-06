@@ -12,10 +12,10 @@ state and an expanded multi-chat panel. Raiden Ei and Navia have matching
 character art; the selected familiar appears in the sidebar, settings, and
 collapsed icon.
 
-The Projects sidebar groups the sample chats into expandable projects. Project
-groups, the selected chat, and familiar preferences persist locally; sample
-conversation messages reset on restart. All chat content is **sample preview
-content**; the app does not connect to Codex yet.
+The Projects sidebar groups chats into expandable projects. Projects, their
+chats and messages, the selected chat, and familiar preferences persist locally.
+All chat content is **sample preview content**; the app does not connect to
+Codex yet.
 
 ## Run on Windows
 
