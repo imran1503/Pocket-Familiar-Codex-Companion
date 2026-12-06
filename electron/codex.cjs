@@ -207,6 +207,56 @@ class CodexAppServer {
     return results;
   }
 
+  async loadRecentHistory(threadId) {
+    const result = await this.request("thread/turns/list", {
+      threadId,
+      limit: 10,
+      sortDirection: "desc",
+      itemsView: "full",
+    });
+    const entries = (result.data ?? []).slice().reverse();
+    const messages = [];
+    let totalCharacters = 0;
+    for (const entry of entries) {
+      const turn = entry.turn ?? entry;
+      for (const item of entry.items ?? turn.items ?? []) {
+        let message;
+        if (item.type === "userMessage") {
+          const text = Array.isArray(item.content)
+            ? item.content
+                .map((part) =>
+                  part.type === "text"
+                    ? (part.text ?? "")
+                    : part.type === "image" || part.type === "localImage"
+                      ? "[Image attachment]"
+                      : "",
+                )
+                .filter(Boolean)
+                .join("\n")
+            : "";
+          if (text) {
+            message = { id: item.id, role: "user", kind: "text", text, time: "" };
+          }
+        } else if (item.type === "agentMessage" && item.text) {
+          message = {
+            id: item.id,
+            role: "assistant",
+            kind: "text",
+            text: item.text,
+            time: "",
+          };
+        }
+        if (!message) continue;
+        const remainingCharacters = 30_000 - totalCharacters;
+        if (remainingCharacters <= 0) break;
+        message.text = message.text.slice(0, remainingCharacters);
+        totalCharacters += message.text.length;
+        messages.push(message);
+      }
+    }
+    return messages.slice(-60);
+  }
+
   async discoverThreads(projects) {
     await this.connect();
     const results = [];
@@ -215,7 +265,7 @@ class CodexAppServer {
       try {
         const page = await this.request("thread/list", {
           cwd: project.cwd,
-          limit: 50,
+          limit: 25,
           sortKey: "updated_at",
           sourceKinds: ["cli", "vscode", "appServer"],
         });
@@ -233,6 +283,12 @@ class CodexAppServer {
             const details = await this.request("thread/read", {
               threadId: thread.id,
             });
+            let messages = [];
+            try {
+              messages = await this.loadRecentHistory(thread.id);
+            } catch {
+              // Keep the thread available if its stored history cannot be read.
+            }
             results.push({
               projectId: project.id,
               chatId,
@@ -240,6 +296,7 @@ class CodexAppServer {
               cwd: project.cwd,
               title: thread.name ?? thread.preview ?? "Codex chat",
               preview: thread.preview ?? "",
+              messages,
               status: details.thread?.status ?? thread.status ?? { type: "idle" },
             });
           } catch {

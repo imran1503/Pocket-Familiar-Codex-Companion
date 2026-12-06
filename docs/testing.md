@@ -26,5 +26,5 @@ desktop, stays above other windows, collapses to the familiar, and reopens from 
 pet. Then switch chats and characters, create a named familiar, choose a project
 folder, and send a Codex message.
 
-The live Codex server flow, updater, imported character art, and packaging are
-not covered yet.
+The live Codex server and history import flows, updater, imported character art,
+and packaging are not covered yet.

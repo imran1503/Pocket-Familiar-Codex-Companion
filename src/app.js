@@ -9,6 +9,7 @@ import {
   createInitialState,
   familiarStatus,
   replaceMessage,
+  replaceChatMessages,
   setChatStatus,
   setChatThreadId,
   setChatTitle,
@@ -189,7 +190,7 @@ function render() {
       <main class="conversation">
         <section class="messages" id="messages" aria-label="Conversation">
           ${(chat?.messages ?? []).map(renderMessage).join("")}
-          ${chat?.preview ? `<p class="preview-note">${escapeHtml(chat.preview)}</p>` : ""}
+          ${chat?.preview && !chat?.messages?.length ? `<p class="preview-note">${escapeHtml(chat.preview)}</p>` : ""}
           ${chat?.threadId ? "" : `<p class="preview-note">Sample preview · Choose a project folder to start Codex</p>`}
         </section>
         ${connectionNotice ? `<p class="connection-notice" role="status">${escapeHtml(connectionNotice)}</p>` : ""}
@@ -595,6 +596,9 @@ async function syncCodexThreads() {
           existingChat.id,
           mapThreadStatus(thread.status),
         );
+        if (!existingChat.messages?.length && thread.messages?.length) {
+          nextState = replaceChatMessages(nextState, existingChat.id, thread.messages);
+        }
         continue;
       }
       nextState = {
@@ -614,7 +618,7 @@ async function syncCodexThreads() {
                     updated: "now",
                     threadId: thread.threadId,
                     cwd: thread.cwd,
-                    messages: [],
+                    messages: thread.messages ?? [],
                   },
                 ],
               }

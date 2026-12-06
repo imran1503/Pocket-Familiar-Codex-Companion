@@ -19,8 +19,9 @@ project can point to a folder selected with the native directory picker. The
 main process starts the user's installed `codex app-server` over stdio and maps
 its threads to project chats. Agent text and turn status stream to the renderer;
 saved threads are resumed on launch, and the familiar's status aggregates live
-chat activity across all projects. Raiden Ei and Navia use transparent local art
-assets shared between the sidebar, picker, and collapsed pet.
+chat activity across all projects. Importing a thread loads up to its 10 most
+recent turns into the local conversation. Raiden Ei and Navia use transparent
+local art assets shared between the sidebar, picker, and collapsed pet.
 
 ## Codex integration
 

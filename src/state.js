@@ -230,6 +230,10 @@ export function clearChatMessages(state, chatId) {
   return updateChat(state, chatId, (chat) => ({ ...chat, messages: [] }));
 }
 
+export function replaceChatMessages(state, chatId, messages) {
+  return updateChat(state, chatId, (chat) => ({ ...chat, messages }));
+}
+
 export function setChatThreadId(state, chatId, threadId, cwd) {
   return updateChat(state, chatId, (chat) => ({ ...chat, threadId, cwd }));
 }
