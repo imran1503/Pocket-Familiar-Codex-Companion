@@ -15,4 +15,25 @@ contextBridge.exposeInMainWorld("companion", {
   quit() {
     return ipcRenderer.invoke("companion:quit");
   },
+  chooseProjectFolder() {
+    return ipcRenderer.invoke("companion:choose-project-folder");
+  },
+  sendCodexMessage(request) {
+    return ipcRenderer.invoke("codex:send-message", request);
+  },
+  resumeCodexThreads(threads) {
+    return ipcRenderer.invoke("codex:resume-threads", threads);
+  },
+  discoverCodexThreads(projects) {
+    return ipcRenderer.invoke("codex:discover-threads", projects);
+  },
+  resolveCodexApproval(request) {
+    return ipcRenderer.invoke("codex:resolve-approval", request);
+  },
+  onCodexEvent(callback) {
+    if (typeof callback !== "function") return () => {};
+    const listener = (_event, message) => callback(message);
+    ipcRenderer.on("codex:event", listener);
+    return () => ipcRenderer.removeListener("codex:event", listener);
+  },
 });

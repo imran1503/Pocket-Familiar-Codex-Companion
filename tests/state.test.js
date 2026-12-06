@@ -15,7 +15,7 @@ test("initial state selects a chat and keeps several chats available", () => {
 
   assert.equal(activeChat(state).id, "email-fix");
   assert.equal(state.projects[0].chats.length, 3);
-  assert.equal(unreadCount(state), 1);
+  assert.equal(unreadCount(state), 0);
 });
 
 test("adding a character selects it and preserves existing characters", () => {
@@ -45,7 +45,10 @@ test("messages are appended only to the addressed chat", () => {
   });
 
   assert.equal(activeChat(next).messages.at(-1).text, "Show me the draft");
-  assert.equal(next.projects[0].chats[1].messages.length, state.projects[0].chats[1].messages.length);
+  assert.equal(
+    next.projects[0].chats[1].messages.length,
+    state.projects[0].chats[1].messages.length,
+  );
   assert.equal(state.projects[0].chats[0].messages.length, 2);
 });
 

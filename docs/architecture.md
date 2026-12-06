@@ -6,26 +6,30 @@ Pocket Familiar is an Electron desktop application. Electron's main process owns
 the frameless, transparent, always-on-top window. The renderer is local HTML, CSS,
 and JavaScript loaded from disk; the app does not start a local HTTP server.
 
-The preload bridge exposes a narrow API to resize between the expanded chat
-panel and collapsed familiar, maximize the window, quit the app, and receive a
-collapse event. The renderer has no Node.js access. Context isolation and
-Chromium sandboxing are enabled.
+The preload bridge exposes narrow APIs for window controls, a native folder
+picker, Codex messages, and approval responses. The renderer has no Node.js
+access. Context isolation and Chromium sandboxing are enabled.
 
 ## Current draft
 
 The sidebar groups chats under expandable project rows. Each project owns its
 chat records, including messages and status. Projects, chats, expanded state,
-selected chat, and familiar preferences persist in renderer local storage. The
-app does not connect to Codex or an AI service yet. Raiden Ei and Navia use
-transparent local art assets shared between the sidebar, picker, and collapsed
-pet.
+selected chat, and familiar preferences persist in renderer local storage. Each
+project can point to a folder selected with the native directory picker. The
+main process starts the user's installed `codex app-server` over stdio and maps
+its threads to project chats. Agent text and turn status stream to the renderer;
+saved threads are resumed on launch, and the familiar's status aggregates live
+chat activity across all projects. Raiden Ei and Navia use transparent local art
+assets shared between the sidebar, picker, and collapsed pet.
 
-## Planned Codex integration
+## Codex integration
 
-Use the supported local Codex app-server over stdio. Map each visible chat to one
-Codex thread, then stream its events into the same panel. Preserve Codex approval
-requests for actions that touch files or run tools. Do not scrape the Codex UI.
+The app-server connection uses the supported JSON-RPC protocol over stdio. Each
+chat stores its Codex thread ID and working folder locally. Turns use the
+workspace-write sandbox with on-request approvals; command and file-change
+requests are surfaced for explicit approval in the companion. Network access is
+disabled for turns. Do not scrape the Codex UI.
 
-Authentication, token storage, and thread persistence are intentionally out of
-scope until that connection is designed. Never put tokens in renderer storage,
-source control, or logs.
+Authentication stays with the installed Codex CLI and its normal sign-in flow.
+The companion does not read or store Codex tokens. Never put tokens in renderer
+storage, source control, or logs.

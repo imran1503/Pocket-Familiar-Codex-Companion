@@ -111,6 +111,26 @@ export function addProject(state, name, id = `project-${Date.now()}`) {
   };
 }
 
+export function addChat(state, projectId, title = "New chat", id = `chat-${Date.now()}`) {
+  const chat = {
+    id,
+    title,
+    icon: "◇",
+    status: "ready",
+    updated: "now",
+    messages: [],
+  };
+  return {
+    ...state,
+    activeChatId: id,
+    projects: state.projects.map((project) =>
+      project.id === projectId
+        ? { ...project, expanded: true, chats: [...(project.chats ?? []), chat] }
+        : project,
+    ),
+  };
+}
+
 export function allChats(state) {
   return state.projects.flatMap((project) => project.chats ?? []);
 }
@@ -120,7 +140,15 @@ export function activeChat(state) {
 }
 
 export function unreadCount(state) {
-  return allChats(state).filter((chat) => chat.status === "needs-input").length;
+  return allChats(state).filter((chat) => chat.threadId && chat.status === "needs-input")
+    .length;
+}
+
+export function familiarStatus(state) {
+  const chats = allChats(state).filter((chat) => chat.threadId);
+  if (chats.some((chat) => chat.status === "needs-input")) return "needs-input";
+  if (chats.some((chat) => chat.status === "running")) return "running";
+  return "ready";
 }
 
 export function addCharacter(state, name, id = `custom-${Date.now()}`) {
@@ -147,7 +175,76 @@ export function addMessage(state, chatId, message) {
     projects: state.projects.map((project) => ({
       ...project,
       chats: (project.chats ?? []).map((chat) =>
-        chat.id === chatId ? { ...chat, messages: [...chat.messages, message] } : chat,
+        chat.id === chatId
+          ? { ...chat, messages: [...(chat.messages ?? []), message] }
+          : chat,
+      ),
+    })),
+  };
+}
+
+export function setChatStatus(state, chatId, status) {
+  return updateChat(state, chatId, (chat) => ({ ...chat, status }));
+}
+
+export function appendMessageDelta(state, chatId, messageId, delta) {
+  return updateChat(state, chatId, (chat) => {
+    const messages = [...(chat.messages ?? [])];
+    const existingIndex = messages.findIndex((message) => message.id === messageId);
+    if (existingIndex === -1) {
+      messages.push({
+        id: messageId,
+        role: "assistant",
+        kind: "text",
+        text: delta,
+        time: "",
+      });
+    } else {
+      messages[existingIndex] = {
+        ...messages[existingIndex],
+        text: `${messages[existingIndex].text ?? ""}${delta}`,
+      };
+    }
+    return { ...chat, messages };
+  });
+}
+
+export function replaceMessage(state, chatId, messageId, message) {
+  return updateChat(state, chatId, (chat) => {
+    const messages = [...(chat.messages ?? [])];
+    const existingIndex = messages.findIndex((item) => item.id === messageId);
+    const replacement = {
+      ...message,
+      id: messageId,
+      role: "assistant",
+      kind: "text",
+      time: message.time ?? "",
+    };
+    if (existingIndex === -1) messages.push(replacement);
+    else messages[existingIndex] = replacement;
+    return { ...chat, messages };
+  });
+}
+
+export function clearChatMessages(state, chatId) {
+  return updateChat(state, chatId, (chat) => ({ ...chat, messages: [] }));
+}
+
+export function setChatThreadId(state, chatId, threadId, cwd) {
+  return updateChat(state, chatId, (chat) => ({ ...chat, threadId, cwd }));
+}
+
+export function setChatTitle(state, chatId, title) {
+  return updateChat(state, chatId, (chat) => ({ ...chat, title }));
+}
+
+function updateChat(state, chatId, update) {
+  return {
+    ...state,
+    projects: state.projects.map((project) => ({
+      ...project,
+      chats: (project.chats ?? []).map((chat) =>
+        chat.id === chatId ? update(chat) : chat,
       ),
     })),
   };

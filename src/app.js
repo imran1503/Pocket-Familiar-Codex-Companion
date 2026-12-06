@@ -1,9 +1,17 @@
 import {
   activeChat,
+  appendMessageDelta,
   addCharacter,
+  addChat,
   addMessage,
   addProject,
+  clearChatMessages,
   createInitialState,
+  familiarStatus,
+  replaceMessage,
+  setChatStatus,
+  setChatThreadId,
+  setChatTitle,
   toggleProject,
   unreadCount,
 } from "./state.js";
@@ -11,7 +19,8 @@ import {
 const app = document.querySelector("#app");
 const STORAGE_KEY = "pocket-familiar-state-v1";
 let state = restoreState();
-let replyTimer;
+let connectionNotice = "";
+let pendingApproval = null;
 
 function restoreState() {
   const initial = createInitialState();
@@ -31,12 +40,13 @@ function restoreState() {
         // Older saved state persisted project groups without their chats.
         const chats = Array.isArray(project.chats)
           ? project.chats
-          : sampleChatsByProject.get(project.id) ?? [];
+          : (sampleChatsByProject.get(project.id) ?? []);
         return {
           ...project,
           expanded: Boolean(project.expanded),
           chats: chats.filter(
-            (chat) => chat && typeof chat.id === "string" && typeof chat.title === "string",
+            (chat) =>
+              chat && typeof chat.id === "string" && typeof chat.title === "string",
           ),
         };
       });
@@ -52,7 +62,7 @@ function restoreState() {
       projects,
       activeChatId: chats.some((chat) => chat.id === saved.activeChatId)
         ? saved.activeChatId
-        : chats[0]?.id ?? null,
+        : (chats[0]?.id ?? null),
       characters: Array.isArray(saved.characters) ? saved.characters : initial.characters,
     };
   } catch {
@@ -107,12 +117,16 @@ function renderProject(project) {
   const chats = project.chats ?? [];
   const attentionCount = chats.filter((item) => item.status === "needs-input").length;
   return `<section class="project-group">
-    <button class="project-row" data-project-toggle="${escapeHtml(project.id)}" aria-expanded="${project.expanded}">
-      <span class="project-chevron" aria-hidden="true">›</span>
-      <span class="project-folder" aria-hidden="true">▰</span>
-      <span class="project-name">${escapeHtml(project.name)}</span>
-      ${attentionCount ? `<span class="project-attention" aria-label="${attentionCount} chats need input">${attentionCount}</span>` : ""}
-    </button>
+    <div class="project-heading-row">
+      <button class="project-row" data-project-toggle="${escapeHtml(project.id)}" aria-expanded="${project.expanded}">
+        <span class="project-chevron" aria-hidden="true">›</span>
+        <span class="project-folder" aria-hidden="true">▰</span>
+        <span class="project-name">${escapeHtml(project.name)}</span>
+        ${attentionCount ? `<span class="project-attention" aria-label="${attentionCount} chats need input">${attentionCount}</span>` : ""}
+      </button>
+      <button class="project-new-chat-button" data-project-new-chat="${escapeHtml(project.id)}" aria-label="New chat" title="New chat in ${escapeHtml(project.name)}">＋</button>
+      <button class="project-folder-button" data-project-folder="${escapeHtml(project.id)}" aria-label="Choose project folder" title="${project.cwd ? escapeHtml(project.cwd) : "Choose project folder"}">⌂</button>
+    </div>
     ${
       project.expanded
         ? `<div class="project-chats" role="group" aria-label="Chats in ${escapeHtml(project.name)}">
@@ -135,7 +149,7 @@ function renderChatRow(item) {
 function render() {
   if (!state.expanded) {
     app.innerHTML = `<section class="collapsed-wrap">
-      <button class="collapsed-pet" data-action="expand" aria-label="Open Pocket Familiar, ${unreadCount(state)} chats need attention">
+      <button class="collapsed-pet familiar-status--${familiarStatus(state)}" data-action="expand" aria-label="Open Pocket Familiar, ${unreadCount(state)} chats need attention">
         <span class="pet-sparkle pet-sparkle--one" aria-hidden="true">✦</span>
         <span class="pet-sparkle pet-sparkle--two" aria-hidden="true">✧</span>
         <span class="pet-stage">${renderCharacter(currentCharacter(), "collapsed-art")}</span>
@@ -147,6 +161,9 @@ function render() {
 
   const chat = activeChat(state);
   const character = currentCharacter();
+  const project = state.projects.find((item) =>
+    item.chats?.some((entry) => entry.id === chat?.id),
+  );
   app.innerHTML = `<section class="window-shell">
     <header class="ornament-bar">
       <span class="torii-mark" aria-hidden="true">⛩</span>
@@ -166,17 +183,20 @@ function render() {
           ${state.projects.map(renderProject).join("")}
         </nav>
         <div class="sidebar-flourish" aria-hidden="true">◌</div>
-        ${renderCharacter(character, "sidebar-character")}
+        ${renderCharacter(character, `sidebar-character familiar-status--${familiarStatus(state)}`)}
         <button class="settings-link" data-action="settings" aria-label="Character settings" title="Character settings">⚙</button>
       </aside>
       <main class="conversation">
         <section class="messages" id="messages" aria-label="Conversation">
           ${(chat?.messages ?? []).map(renderMessage).join("")}
-          <p class="preview-note">Sample conversation · Codex is not connected yet</p>
+          ${chat?.preview ? `<p class="preview-note">${escapeHtml(chat.preview)}</p>` : ""}
+          ${chat?.threadId ? "" : `<p class="preview-note">Sample preview · Choose a project folder to start Codex</p>`}
         </section>
+        ${connectionNotice ? `<p class="connection-notice" role="status">${escapeHtml(connectionNotice)}</p>` : ""}
+        ${pendingApproval ? renderApproval(pendingApproval) : ""}
         <form class="composer" id="composer">
-          <textarea name="prompt" rows="1" placeholder="Type a message…" aria-label="Preview message"></textarea>
-          <button class="send-button" type="submit" aria-label="Send preview message">➤</button>
+          <textarea name="prompt" rows="1" placeholder="Message Codex…" aria-label="Message Codex"></textarea>
+          <button class="send-button" type="submit" aria-label="Send message to Codex" ${project ? "" : "disabled"}>➤</button>
         </form>
       </main>
     </div>
@@ -186,6 +206,32 @@ function render() {
 
   const messages = document.querySelector("#messages");
   messages.scrollTop = messages.scrollHeight;
+}
+
+function renderApproval(approval) {
+  const isPermission = approval.approvalMethod === "item/permissions/requestApproval";
+  const isFileChange = approval.approvalMethod === "item/fileChange/requestApproval";
+  const detail = isPermission
+    ? (approval.reason ?? "Codex requested additional project permissions.")
+    : isFileChange
+      ? (approval.reason ?? "Codex proposed these project file changes:")
+      : approval.networkApprovalContext
+        ? `Network access requested for ${approval.networkApprovalContext.host ?? "a remote host"}.`
+        : approval.command
+          ? `Run: ${Array.isArray(approval.command) ? approval.command.join(" ") : approval.command}`
+          : (approval.reason ?? "Codex requested approval for a project action.");
+  const fileChanges = isFileChange
+    ? (approval.item?.changes ?? [])
+        .map(
+          (change) =>
+            `<pre><strong>${escapeHtml(change.kind ?? "change")} · ${escapeHtml(change.path)}</strong>\n${escapeHtml(change.diff ?? "")}</pre>`,
+        )
+        .join("")
+    : "";
+  return `<section class="codex-approval" role="dialog" aria-label="Codex approval request">
+    <strong>Codex needs your approval</strong><p>${escapeHtml(detail)}</p>${fileChanges}
+    <div><button data-approval="decline">Decline</button>${isPermission ? "" : `<button data-approval="accept">Approve</button>`}</div>
+  </section>`;
 }
 
 function renderMessage(message) {
@@ -259,7 +305,32 @@ app.addEventListener("click", async (event) => {
   const actionTarget = event.target.closest("[data-action]");
   const chatTarget = event.target.closest("[data-chat]");
   const projectTarget = event.target.closest("[data-project-toggle]");
+  const projectFolderTarget = event.target.closest("[data-project-folder]");
+  const newChatTarget = event.target.closest("[data-project-new-chat]");
   const characterTarget = event.target.closest("[data-character]");
+  const approvalTarget = event.target.closest("[data-approval]");
+
+  if (projectFolderTarget) {
+    await chooseProjectFolder(projectFolderTarget.dataset.projectFolder);
+    return;
+  }
+  if (newChatTarget) {
+    const project = state.projects.find(
+      (item) => item.id === newChatTarget.dataset.projectNewChat,
+    );
+    if (project) updateState(addChat(state, project.id));
+    return;
+  }
+  if (approvalTarget && pendingApproval) {
+    const requestId = pendingApproval.requestId;
+    await window.companion.resolveCodexApproval({
+      requestId,
+      decision: approvalTarget.dataset.approval,
+    });
+    pendingApproval = null;
+    render();
+    return;
+  }
 
   if (projectTarget) {
     updateState(toggleProject(state, projectTarget.dataset.projectToggle));
@@ -305,7 +376,7 @@ app.addEventListener("click", async (event) => {
   }
 });
 
-app.addEventListener("submit", (event) => {
+app.addEventListener("submit", async (event) => {
   if (event.target.id === "new-project-form") {
     event.preventDefault();
     const name = event.target.elements.name.value;
@@ -320,7 +391,24 @@ app.addEventListener("submit", (event) => {
   if (!text || !chat) return;
 
   const chatId = chat.id;
-  const sentState = addMessage(state, chatId, {
+  let project = state.projects.find((item) =>
+    item.chats?.some((entry) => entry.id === chatId),
+  );
+  if (!project) return;
+  if (!project.cwd) {
+    const cwd = await window.companion.chooseProjectFolder();
+    if (!cwd) return;
+    project = { ...project, cwd };
+    state = {
+      ...state,
+      projects: state.projects.map((item) => (item.id === project.id ? project : item)),
+    };
+  }
+
+  let sentState = chat.threadId ? state : clearChatMessages(state, chatId);
+  if (chat.title === "New chat")
+    sentState = setChatTitle(sentState, chatId, text.slice(0, 48));
+  sentState = addMessage(sentState, chatId, {
     id: `user-${Date.now()}`,
     role: "user",
     kind: "text",
@@ -328,19 +416,220 @@ app.addEventListener("submit", (event) => {
     time: clockTime(),
   });
   updateState(sentState);
-  clearTimeout(replyTimer);
-  replyTimer = setTimeout(() => {
-    const responseState = addMessage(state, chatId, {
-      id: `reply-${Date.now()}`,
-      role: "assistant",
-      kind: "text",
-      text: "This is still sample content. The Codex connection will stream real replies into this panel.",
-      time: clockTime(),
+  connectionNotice = "Connecting to Codex…";
+  render();
+  try {
+    const result = await window.companion.sendCodexMessage({
+      cwd: chat.cwd ?? project.cwd,
+      text,
+      threadId: chat.threadId,
+      chatId,
     });
-    updateState(responseState);
-  }, 500);
+    if (result.error) throw new Error(result.error);
+    updateState(setChatThreadId(state, chatId, result.threadId, chat.cwd ?? project.cwd));
+    connectionNotice = "";
+  } catch (error) {
+    connectionNotice = error.message || "Could not connect to Codex.";
+    updateState(setChatStatus(state, chatId, "needs-input"));
+  }
+  render();
 });
 
 window.companion.onCollapsed(() => updateState({ ...state, expanded: false }));
+
+async function chooseProjectFolder(projectId) {
+  const cwd = await window.companion.chooseProjectFolder();
+  if (!cwd) return;
+  connectionNotice = "";
+  updateState({
+    ...state,
+    projects: state.projects.map((project) =>
+      project.id === projectId ? { ...project, cwd } : project,
+    ),
+  });
+  await syncCodexThreads();
+}
+
+window.companion.onCodexEvent((message) => {
+  const params = message?.params ?? {};
+  const threadId = params.threadId ?? params.turn?.threadId;
+  const chat =
+    (threadId
+      ? state.projects
+          .flatMap((project) => project.chats ?? [])
+          .find((item) => item.threadId === threadId)
+      : null) ??
+    state.projects
+      .flatMap((project) => project.chats ?? [])
+      .find((item) => item.id === message.companionChatId);
+
+  if (message.method === "companion/approval") {
+    pendingApproval = params;
+    const approvalChat =
+      chat ??
+      state.projects
+        .flatMap((project) => project.chats ?? [])
+        .find((item) => item.id === message.companionChatId);
+    if (approvalChat) {
+      if (params.threadId && approvalChat.threadId !== params.threadId) {
+        state = setChatThreadId(state, approvalChat.id, params.threadId);
+      }
+      updateState(setChatStatus(state, approvalChat.id, "needs-input"));
+    }
+    render();
+    return;
+  }
+  if (message.method === "companion/disconnected") {
+    connectionNotice = params.message ?? "Codex disconnected.";
+    render();
+    return;
+  }
+  if (!chat) return;
+
+  if (threadId && chat.threadId !== threadId) {
+    state = setChatThreadId(state, chat.id, threadId);
+    persistState(state);
+  }
+
+  if (message.method === "turn/started") {
+    updateState(setChatStatus(state, chat.id, "running"));
+    return;
+  }
+  if (message.method === "thread/status/changed") {
+    const status = params.status ?? {};
+    const needsInput = status.activeFlags?.some((flag) =>
+      ["waitingOnApproval", "waitingOnInput", "waitingOnUserInput"].includes(flag),
+    );
+    const mappedStatus =
+      status.type === "active"
+        ? needsInput
+          ? "needs-input"
+          : "running"
+        : status.type === "systemError"
+          ? "needs-input"
+          : "ready";
+    updateState(setChatStatus(state, chat.id, mappedStatus));
+    return;
+  }
+  if (message.method === "item/agentMessage/delta") {
+    updateState(appendMessageDelta(state, chat.id, params.itemId, params.delta ?? ""));
+    return;
+  }
+  if (message.method === "item/completed" && params.item?.type === "agentMessage") {
+    updateState(replaceMessage(state, chat.id, params.item.id, params.item));
+    return;
+  }
+  if (message.method === "turn/completed") {
+    const status = params.turn?.status === "failed" ? "needs-input" : "ready";
+    let nextState = setChatStatus(state, chat.id, status);
+    const errorText = params.turn?.error?.message;
+    if (errorText) {
+      nextState = addMessage(nextState, chat.id, {
+        id: `error-${params.turn.id ?? Date.now()}`,
+        role: "assistant",
+        kind: "text",
+        text: errorText,
+        time: clockTime(),
+      });
+    }
+    updateState(nextState);
+    return;
+  }
+  if (message.method === "serverRequest/resolved") {
+    updateState(setChatStatus(state, chat.id, "running"));
+    pendingApproval = null;
+    render();
+  }
+});
+
+function mapThreadStatus(status = {}) {
+  if (status.type === "active") {
+    return status.activeFlags?.some((flag) =>
+      ["waitingOnApproval", "waitingOnInput", "waitingOnUserInput"].includes(flag),
+    )
+      ? "needs-input"
+      : "running";
+  }
+  return status.type === "systemError" ? "needs-input" : "ready";
+}
+
+async function syncCodexThreads() {
+  const savedThreads = state.projects.flatMap((project) =>
+    (project.chats ?? [])
+      .filter((chat) => chat.threadId)
+      .map((chat) => ({ chatId: chat.id, threadId: chat.threadId })),
+  );
+  const projectScopes = new Map();
+  for (const project of state.projects) {
+    for (const cwd of [project.cwd, ...(project.chats ?? []).map((chat) => chat.cwd)]) {
+      if (cwd) projectScopes.set(`${project.id}\n${cwd}`, { id: project.id, cwd });
+    }
+  }
+  if (!savedThreads.length && !projectScopes.size) return;
+
+  try {
+    const resumed = savedThreads.length
+      ? await window.companion.resumeCodexThreads(savedThreads)
+      : [];
+    const discovered = projectScopes.size
+      ? await window.companion.discoverCodexThreads([...projectScopes.values()])
+      : [];
+    let nextState = state;
+    const errors = [...resumed, ...discovered].filter((result) => result.error);
+    for (const result of resumed) {
+      if (!result.threadId) continue;
+      const chat = nextState.projects
+        .flatMap((project) => project.chats ?? [])
+        .find((item) => item.threadId === result.threadId);
+      if (chat)
+        nextState = setChatStatus(nextState, chat.id, mapThreadStatus(result.status));
+    }
+    for (const thread of discovered) {
+      if (!thread.threadId) continue;
+      const existingChat = nextState.projects
+        .flatMap((project) => project.chats ?? [])
+        .find((item) => item.threadId === thread.threadId);
+      if (existingChat) {
+        nextState = setChatStatus(
+          nextState,
+          existingChat.id,
+          mapThreadStatus(thread.status),
+        );
+        continue;
+      }
+      nextState = {
+        ...nextState,
+        projects: nextState.projects.map((project) =>
+          project.id === thread.projectId
+            ? {
+                ...project,
+                chats: [
+                  ...(project.chats ?? []),
+                  {
+                    id: thread.chatId,
+                    title: thread.title,
+                    preview: thread.preview,
+                    icon: "◇",
+                    status: mapThreadStatus(thread.status),
+                    updated: "now",
+                    threadId: thread.threadId,
+                    cwd: thread.cwd,
+                    messages: [],
+                  },
+                ],
+              }
+            : project,
+        ),
+      };
+    }
+    connectionNotice = errors[0]?.error ?? "";
+    updateState(nextState);
+  } catch (error) {
+    connectionNotice = error.message || "Could not connect to Codex.";
+    render();
+  }
+}
+
+syncCodexThreads();
 
 render();

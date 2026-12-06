@@ -1,6 +1,8 @@
 const path = require("node:path");
+const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
-const { app, BrowserWindow, ipcMain, screen } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, screen } = require("electron");
+const { CodexAppServer } = require("./codex.cjs");
 
 const APP_ROOT = path.resolve(__dirname, "..");
 const WINDOW_SIZES = {
@@ -9,6 +11,12 @@ const WINDOW_SIZES = {
 };
 
 let mainWindow;
+const codexServer = new CodexAppServer();
+codexServer.onEvent = (message) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("codex:event", message);
+  }
+};
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -120,5 +128,104 @@ ipcMain.handle("companion:quit", (event) => {
   app.quit();
   return true;
 });
+
+ipcMain.handle("companion:choose-project-folder", async (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return null;
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: "Choose project folder",
+    properties: ["openDirectory", "createDirectory"],
+  });
+  return result.canceled ? null : (result.filePaths[0] ?? null);
+});
+
+ipcMain.handle("codex:send-message", async (event, request) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) {
+    return { error: "This window cannot send Codex messages." };
+  }
+  if (
+    !request ||
+    typeof request.cwd !== "string" ||
+    typeof request.text !== "string" ||
+    !request.text.trim() ||
+    typeof request.chatId !== "string" ||
+    (request.threadId !== undefined && typeof request.threadId !== "string")
+  ) {
+    return { error: "Choose a project folder and enter a message." };
+  }
+
+  try {
+    if (!fs.statSync(request.cwd).isDirectory()) {
+      return { error: "The selected project folder is no longer available." };
+    }
+    const threadId = await codexServer.sendMessage({
+      cwd: request.cwd,
+      text: request.text.trim(),
+      threadId: request.threadId,
+      chatId: request.chatId,
+    });
+    return { threadId };
+  } catch (error) {
+    return { error: error.message ?? "Could not connect to Codex." };
+  }
+});
+
+ipcMain.handle("codex:resume-threads", async (event, threads) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return [];
+  if (
+    !Array.isArray(threads) ||
+    threads.length > 100 ||
+    threads.some(
+      (thread) =>
+        !thread ||
+        typeof thread.threadId !== "string" ||
+        typeof thread.chatId !== "string",
+    )
+  ) {
+    return [];
+  }
+  try {
+    return await codexServer.resumeThreads(threads);
+  } catch (error) {
+    return [{ error: error.message ?? "Could not connect to Codex." }];
+  }
+});
+
+ipcMain.handle("codex:discover-threads", async (event, projects) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return [];
+  if (
+    !Array.isArray(projects) ||
+    projects.length > 100 ||
+    projects.some(
+      (project) =>
+        !project || typeof project.id !== "string" || typeof project.cwd !== "string",
+    )
+  ) {
+    return [];
+  }
+  try {
+    const validProjects = projects.filter((project) => {
+      try {
+        return fs.statSync(project.cwd).isDirectory();
+      } catch {
+        return false;
+      }
+    });
+    return await codexServer.discoverThreads(validProjects);
+  } catch (error) {
+    return [{ error: error.message ?? "Could not discover Codex chats." }];
+  }
+});
+
+ipcMain.handle("codex:resolve-approval", (event, request) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return false;
+  if (
+    !request ||
+    (typeof request.requestId !== "number" && typeof request.requestId !== "string")
+  )
+    return false;
+  return codexServer.resolveApproval(request.requestId, request.decision);
+});
+
+app.on("before-quit", () => codexServer.stop());
 
 app.on("window-all-closed", () => app.quit());

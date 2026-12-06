@@ -14,8 +14,9 @@ collapsed icon.
 
 The Projects sidebar groups chats into expandable projects. Projects, their
 chats and messages, the selected chat, and familiar preferences persist locally.
-All chat content is **sample preview content**; the app does not connect to
-Codex yet.
+Choose a folder for a project, then send a message to start a local Codex thread.
+The app can also import recent Codex threads for that folder. Replies and thread
+activity stream through the supported app-server.
 
 ## Run on Windows
 
