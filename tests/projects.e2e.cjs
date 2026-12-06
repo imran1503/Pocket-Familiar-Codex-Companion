@@ -13,11 +13,12 @@ function launchApp(profileDir) {
     executablePath: electronExecutable,
     args: [appRoot, `--user-data-dir=${profileDir}`],
     cwd: appRoot,
+    env: { ...process.env, POCKET_FAMILIAR_DISABLE_CODEX_SYNC: "1" },
     timeout: 30_000,
   });
 }
 
-test("projects expand, select chats, create groups, and persist navigation state", async () => {
+test("projects and chats can be created and persist without stock chats", async () => {
   const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), "pocket-familiar-e2e-"));
   let electronApp;
 
@@ -28,29 +29,22 @@ test("projects expand, select chats, create groups, and persist navigation state
     page.setDefaultTimeout(7_000);
     await page.getByRole("heading", { name: "Projects" }).waitFor();
 
-    const pocketProject = page.getByRole("button", {
-      name: /Pocket Familiar Codex Companion/,
-    });
-    assert.equal(await pocketProject.getAttribute("aria-expanded"), "true");
-    await pocketProject.click();
-    assert.equal(await pocketProject.getAttribute("aria-expanded"), "false");
-    await pocketProject.click();
-    assert.equal(await pocketProject.getAttribute("aria-expanded"), "true");
-
-    const dmvProject = page.getByRole("button", { name: /DMV Project/ });
-    await dmvProject.click();
-    assert.equal(await dmvProject.getAttribute("aria-expanded"), "true");
-    await page.getByText("No chats yet").waitFor();
-
-    const emailChat = page.getByRole("button", { name: /Email fix/ });
-    await emailChat.click();
-    assert.match(await emailChat.getAttribute("class"), /is-active/);
+    await page.getByText("No projects or Codex chats found yet.").waitFor();
 
     await page.getByRole("button", { name: "Create project" }).click();
     await page.getByRole("textbox", { name: "Project name" }).fill("Portfolio");
     await page.getByRole("button", { name: "Create project" }).last().click();
     const portfolioProject = page.getByRole("button", { name: /Portfolio/ });
     await portfolioProject.waitFor();
+    assert.equal(await portfolioProject.getAttribute("aria-expanded"), "true");
+
+    await page.getByRole("button", { name: "New chat" }).click();
+    const newChat = page.locator(".project-chat");
+    await newChat.waitFor();
+    assert.match(await newChat.getAttribute("class"), /is-active/);
+    await portfolioProject.click();
+    assert.equal(await portfolioProject.getAttribute("aria-expanded"), "false");
+    await portfolioProject.click();
     assert.equal(await portfolioProject.getAttribute("aria-expanded"), "true");
 
     await electronApp.close();
@@ -63,17 +57,9 @@ test("projects expand, select chats, create groups, and persist navigation state
       JSON.parse(localStorage.getItem("pocket-familiar-state-v1")),
     );
     assert.ok(savedState.projects.some((project) => project.name === "Portfolio"));
-    assert.equal(
-      savedState.projects
-        .find((project) => project.id === "pocket-familiar")
-        .chats.find((chat) => chat.id === "email-fix").messages.length,
-      2,
-    );
-    assert.equal(
-      savedState.projects.find((project) => project.id === "dmv-project").expanded,
-      true,
-    );
-    assert.equal(savedState.activeChatId, "email-fix");
+    const savedProject = savedState.projects.find((project) => project.name === "Portfolio");
+    assert.equal(savedProject.chats.length, 1);
+    assert.equal(savedState.activeChatId, savedProject.chats[0].id);
     assert.equal("chats" in savedState, false);
   } finally {
     if (electronApp) await electronApp.close();

@@ -12,12 +12,13 @@ state and an expanded multi-chat panel. Raiden Ei and Navia have matching
 character art; the selected familiar appears in the sidebar, settings, and
 collapsed icon.
 
-The Projects sidebar groups chats into expandable projects. Projects, their
-chats and messages, the selected chat, and familiar preferences persist locally.
-Choose a folder for a project, then send a message to start a local Codex thread.
-The app can also import recent Codex threads for that folder. Replies and thread
-activity stream through the supported app-server, and imported threads show
-their recent conversation history.
+The Projects sidebar groups chats into expandable workspaces. On startup, the
+app imports recent Codex threads across your workspaces and groups them by
+working folder. Projects, chats and messages, the selected chat, and familiar
+preferences persist locally. You can also choose a folder for a project and
+send a message to start a local Codex thread. Replies and thread activity stream
+through the supported app-server, and imported threads show recent conversation
+history.
 
 ## Run on Windows
 
@@ -46,7 +47,5 @@ and [docs/testing.md](docs/testing.md) for implementation details.
 
 ## Roadmap
 
-- Connect to the supported local Codex app-server and stream task updates.
-- Persist each chat's Codex thread reference and companion preferences.
 - Add character art import and animation controls.
 - Package and sign the Windows installer.

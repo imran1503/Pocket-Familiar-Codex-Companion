@@ -22,6 +22,7 @@ const STORAGE_KEY = "pocket-familiar-state-v1";
 let state = restoreState();
 let connectionNotice = "";
 let pendingApproval = null;
+let isSyncingCodex = true;
 
 function restoreState() {
   const initial = createInitialState();
@@ -29,30 +30,32 @@ function restoreState() {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
     if (!saved || !Array.isArray(saved.projects)) return initial;
 
-    const sampleChatsByProject = new Map(
-      initial.projects.map((project) => [project.id, project.chats]),
-    );
+    const stockChatIds = new Set(["email-fix", "weekly-plan", "research"]);
+    const stockProjectIds = new Set(["pocket-familiar", "dmv-project", "linkedin"]);
     const projects = saved.projects
       .filter(
         (project) =>
           project && typeof project.id === "string" && typeof project.name === "string",
       )
       .map((project) => {
-        // Older saved state persisted project groups without their chats.
-        const chats = Array.isArray(project.chats)
-          ? project.chats
-          : (sampleChatsByProject.get(project.id) ?? []);
+        const chats = Array.isArray(project.chats) ? project.chats : [];
         return {
           ...project,
           expanded: Boolean(project.expanded),
           chats: chats.filter(
             (chat) =>
-              chat && typeof chat.id === "string" && typeof chat.title === "string",
+              chat &&
+              typeof chat.id === "string" &&
+              typeof chat.title === "string" &&
+              (chat.threadId || !stockChatIds.has(chat.id)),
           ),
         };
-      });
+      })
+      .filter(
+        (project) =>
+          !stockProjectIds.has(project.id) || project.cwd || project.chats.length > 0,
+      );
 
-    if (!projects.length) return initial;
     const chats = projects.flatMap((project) => project.chats);
 
     return {
@@ -181,7 +184,7 @@ function render() {
       <aside class="chat-sidebar">
         <div class="projects-heading"><h1>Projects</h1><button data-action="add-project" aria-label="Create project" title="Create project">＋</button></div>
         <nav class="project-list" aria-label="Projects">
-          ${state.projects.map(renderProject).join("")}
+          ${state.projects.length ? state.projects.map(renderProject).join("") : `<p class="empty-project-list">${isSyncingCodex ? "Loading your Codex chats…" : "No projects or Codex chats found yet."}</p>`}
         </nav>
         <div class="sidebar-flourish" aria-hidden="true">◌</div>
         ${renderCharacter(character, `sidebar-character familiar-status--${familiarStatus(state)}`)}
@@ -563,18 +566,23 @@ async function syncCodexThreads() {
   const projectScopes = new Map();
   for (const project of state.projects) {
     for (const cwd of [project.cwd, ...(project.chats ?? []).map((chat) => chat.cwd)]) {
-      if (cwd) projectScopes.set(`${project.id}\n${cwd}`, { id: project.id, cwd });
+      if (cwd) {
+        projectScopes.set(`${project.id}\n${cwd}`, {
+          id: project.id,
+          name: project.name,
+          cwd,
+        });
+      }
     }
   }
-  if (!savedThreads.length && !projectScopes.size) return;
-
   try {
     const resumed = savedThreads.length
       ? await window.companion.resumeCodexThreads(savedThreads)
       : [];
-    const discovered = projectScopes.size
-      ? await window.companion.discoverCodexThreads([...projectScopes.values()])
-      : [];
+    const discovered = await window.companion.discoverCodexThreads({
+      projects: [...projectScopes.values()],
+      includeAll: true,
+    });
     let nextState = state;
     const errors = [...resumed, ...discovered].filter((result) => result.error);
     for (const result of resumed) {
@@ -601,35 +609,50 @@ async function syncCodexThreads() {
         }
         continue;
       }
-      nextState = {
-        ...nextState,
-        projects: nextState.projects.map((project) =>
-          project.id === thread.projectId
-            ? {
-                ...project,
-                chats: [
-                  ...(project.chats ?? []),
-                  {
-                    id: thread.chatId,
-                    title: thread.title,
-                    preview: thread.preview,
-                    icon: "◇",
-                    status: mapThreadStatus(thread.status),
-                    updated: "now",
-                    threadId: thread.threadId,
-                    cwd: thread.cwd,
-                    messages: thread.messages ?? [],
-                  },
-                ],
-              }
-            : project,
-        ),
+      const importedChat = {
+        id: thread.chatId,
+        title: thread.title,
+        preview: thread.preview,
+        icon: "◇",
+        status: mapThreadStatus(thread.status),
+        updated: "now",
+        threadId: thread.threadId,
+        cwd: thread.cwd,
+        messages: thread.messages ?? [],
       };
+      const projectExists = nextState.projects.some(
+        (project) => project.id === thread.projectId,
+      );
+      nextState = projectExists
+        ? {
+            ...nextState,
+            projects: nextState.projects.map((project) =>
+              project.id === thread.projectId
+                ? { ...project, chats: [...(project.chats ?? []), importedChat] }
+                : project,
+            ),
+          }
+        : {
+            ...nextState,
+            projects: [
+              ...nextState.projects,
+              {
+                id: thread.projectId,
+                name: thread.projectName,
+                cwd: thread.cwd,
+                expanded: true,
+                chats: [importedChat],
+              },
+            ],
+          };
+      if (!nextState.activeChatId) nextState.activeChatId = importedChat.id;
     }
     connectionNotice = errors[0]?.error ?? "";
+    isSyncingCodex = false;
     updateState(nextState);
   } catch (error) {
     connectionNotice = error.message || "Could not connect to Codex.";
+    isSyncingCodex = false;
     render();
   }
 }

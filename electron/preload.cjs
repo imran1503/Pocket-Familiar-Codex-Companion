@@ -24,8 +24,8 @@ contextBridge.exposeInMainWorld("companion", {
   resumeCodexThreads(threads) {
     return ipcRenderer.invoke("codex:resume-threads", threads);
   },
-  discoverCodexThreads(projects) {
-    return ipcRenderer.invoke("codex:discover-threads", projects);
+  discoverCodexThreads(request) {
+    return ipcRenderer.invoke("codex:discover-threads", request);
   },
   resolveCodexApproval(request) {
     return ipcRenderer.invoke("codex:resolve-approval", request);

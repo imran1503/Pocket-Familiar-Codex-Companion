@@ -1,4 +1,6 @@
 const { spawn } = require("node:child_process");
+const crypto = require("node:crypto");
+const path = require("node:path");
 const readline = require("node:readline");
 
 class CodexAppServer {
@@ -257,57 +259,103 @@ class CodexAppServer {
     return messages.slice(-60);
   }
 
-  async discoverThreads(projects) {
+  async discoverThreads({ projects = [], includeAll = false } = {}) {
     await this.connect();
     const results = [];
-    for (const project of projects) {
-      if (!project.cwd) continue;
+    const candidates = [];
+    if (includeAll) {
       try {
         const page = await this.request("thread/list", {
-          cwd: project.cwd,
-          limit: 25,
+          limit: 100,
           sortKey: "updated_at",
           sourceKinds: ["cli", "vscode", "appServer"],
         });
-        for (const thread of page.data ?? []) {
-          const existingChatId = this.threadChats.get(thread.id);
-          const chatId = existingChatId ?? `codex-${thread.id}`;
-          this.threadChats.set(thread.id, chatId);
-          try {
-            if (!existingChatId) {
-              await this.request("thread/resume", {
-                threadId: thread.id,
-                excludeTurns: true,
-              });
-            }
-            const details = await this.request("thread/read", {
-              threadId: thread.id,
-            });
-            let messages = [];
-            try {
-              messages = await this.loadRecentHistory(thread.id);
-            } catch {
-              // Keep the thread available if its stored history cannot be read.
-            }
-            results.push({
-              projectId: project.id,
-              chatId,
-              threadId: thread.id,
-              cwd: project.cwd,
-              title: thread.name ?? thread.preview ?? "Codex chat",
-              preview: thread.preview ?? "",
-              messages,
-              status: details.thread?.status ?? thread.status ?? { type: "idle" },
-            });
-          } catch {
-            this.threadChats.delete(thread.id);
-          }
-        }
+        candidates.push(...(page.data ?? []).map((thread) => ({ thread })));
       } catch (error) {
-        results.push({ projectId: project.id, error: error.message });
+        return [{ error: error.message }];
+      }
+    } else {
+      for (const project of projects) {
+        if (!project.cwd) continue;
+        try {
+          const page = await this.request("thread/list", {
+            cwd: project.cwd,
+            limit: 100,
+            sortKey: "updated_at",
+            sourceKinds: ["cli", "vscode", "appServer"],
+          });
+          candidates.push(...(page.data ?? []).map((thread) => ({ thread, project })));
+        } catch (error) {
+          results.push({ projectId: project.id, error: error.message });
+        }
+      }
+    }
+
+    const seen = new Set();
+    for (const candidate of candidates) {
+      const thread = candidate.thread;
+      if (typeof thread.id !== "string" || seen.has(thread.id)) continue;
+      seen.add(thread.id);
+      const existingChatId = this.threadChats.get(thread.id);
+      const chatId = existingChatId ?? `codex-${thread.id}`;
+      this.threadChats.set(thread.id, chatId);
+      try {
+        if (!existingChatId) {
+          await this.request("thread/resume", {
+            threadId: thread.id,
+            excludeTurns: true,
+          });
+        }
+        const details = await this.request("thread/read", { threadId: thread.id });
+        const cwd =
+          candidate.project?.cwd ??
+          thread.cwd ??
+          thread.workingDirectory ??
+          details.thread?.cwd ??
+          details.thread?.workingDirectory ??
+          null;
+        const project =
+          candidate.project ??
+          projects.find((item) => item.cwd && this.samePath(item.cwd, cwd)) ??
+          this.workspaceProject(cwd);
+        let messages = [];
+        try {
+          messages = await this.loadRecentHistory(thread.id);
+        } catch {
+          // Keep the thread available if its stored history cannot be read.
+        }
+        results.push({
+          projectId: project.id,
+          projectName: project.name,
+          chatId,
+          threadId: thread.id,
+          cwd,
+          title: thread.name ?? thread.preview ?? "Codex chat",
+          preview: thread.preview ?? "",
+          messages,
+          status: details.thread?.status ?? thread.status ?? { type: "idle" },
+        });
+      } catch {
+        this.threadChats.delete(thread.id);
       }
     }
     return results;
+  }
+
+  samePath(left, right) {
+    if (typeof left !== "string" || typeof right !== "string") return false;
+    return path.resolve(left).toLocaleLowerCase() === path.resolve(right).toLocaleLowerCase();
+  }
+
+  workspaceProject(cwd) {
+    if (!cwd) return { id: "codex-unassigned", name: "Codex chats", cwd: null };
+    const normalized = path.resolve(cwd);
+    const id = crypto.createHash("sha256").update(normalized.toLowerCase()).digest("hex").slice(0, 16);
+    return {
+      id: `workspace-${id}`,
+      name: path.basename(normalized) || normalized,
+      cwd: normalized,
+    };
   }
 
   resolveApproval(requestId, decision) {

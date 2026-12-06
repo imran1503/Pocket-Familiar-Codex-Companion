@@ -170,6 +170,7 @@ ipcMain.handle("codex:send-message", async (event, request) => {
 });
 
 ipcMain.handle("codex:resume-threads", async (event, threads) => {
+  if (process.env.POCKET_FAMILIAR_DISABLE_CODEX_SYNC === "1") return [];
   if (!mainWindow || event.sender !== mainWindow.webContents) return [];
   if (
     !Array.isArray(threads) ||
@@ -190,27 +191,37 @@ ipcMain.handle("codex:resume-threads", async (event, threads) => {
   }
 });
 
-ipcMain.handle("codex:discover-threads", async (event, projects) => {
+ipcMain.handle("codex:discover-threads", async (event, request) => {
+  if (process.env.POCKET_FAMILIAR_DISABLE_CODEX_SYNC === "1") return [];
   if (!mainWindow || event.sender !== mainWindow.webContents) return [];
   if (
-    !Array.isArray(projects) ||
-    projects.length > 100 ||
-    projects.some(
+    !request ||
+    !Array.isArray(request.projects) ||
+    request.projects.length > 100 ||
+    typeof request.includeAll !== "boolean" ||
+    request.projects.some(
       (project) =>
-        !project || typeof project.id !== "string" || typeof project.cwd !== "string",
+        !project ||
+        typeof project.id !== "string" ||
+        typeof project.name !== "string" ||
+        (project.cwd !== undefined && typeof project.cwd !== "string"),
     )
   ) {
     return [];
   }
   try {
-    const validProjects = projects.filter((project) => {
+    const validProjects = request.projects.filter((project) => {
+      if (!project.cwd) return false;
       try {
         return fs.statSync(project.cwd).isDirectory();
       } catch {
         return false;
       }
     });
-    return await codexServer.discoverThreads(validProjects);
+    return await codexServer.discoverThreads({
+      projects: validProjects,
+      includeAll: request.includeAll,
+    });
   } catch (error) {
     return [{ error: error.message ?? "Could not discover Codex chats." }];
   }
