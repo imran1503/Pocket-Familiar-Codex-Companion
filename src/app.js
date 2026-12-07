@@ -8,6 +8,7 @@ import {
   clearChatMessages,
   createInitialState,
   familiarStatus,
+  moveChatToProject,
   replaceMessage,
   replaceChatMessages,
   setChatStatus,
@@ -151,6 +152,7 @@ function renderChatRow(item) {
 }
 
 function render() {
+  const projectListScrollTop = document.querySelector(".project-list")?.scrollTop ?? null;
   if (!state.expanded) {
     app.innerHTML = `<section class="collapsed-wrap">
       <button class="collapsed-pet familiar-status--${familiarStatus(state)}" data-action="expand" aria-label="Open Pocket Familiar, ${unreadCount(state)} chats need attention">
@@ -210,6 +212,9 @@ function render() {
 
   const messages = document.querySelector("#messages");
   messages.scrollTop = messages.scrollHeight;
+  if (projectListScrollTop !== null) {
+    document.querySelector(".project-list").scrollTop = projectListScrollTop;
+  }
 }
 
 function renderApproval(approval) {
@@ -558,6 +563,50 @@ function mapThreadStatus(status = {}) {
 }
 
 async function syncCodexThreads() {
+  let workspaceRoot;
+  try {
+    workspaceRoot = await window.companion.getWorkspaceRoot();
+  } catch (error) {
+    connectionNotice = error.message || "Could not locate this project folder.";
+    isSyncingCodex = false;
+    render();
+    return;
+  }
+  let workspaceProject = workspaceRoot
+    ? (state.projects.find((project) => samePath(project.cwd, workspaceRoot)) ??
+      state.projects.find(
+        (project) => project.name.toLocaleLowerCase() === "pocket familiar",
+      ))
+    : null;
+  let nextState = state;
+  if (workspaceRoot) {
+    if (!workspaceProject) {
+      workspaceProject = {
+        id: "workspace-pocket-familiar",
+        name: "Pocket Familiar",
+        cwd: workspaceRoot,
+        expanded: true,
+        chats: [],
+      };
+      nextState = { ...nextState, projects: [...nextState.projects, workspaceProject] };
+    } else {
+      workspaceProject = {
+        ...workspaceProject,
+        name: "Pocket Familiar",
+        cwd: workspaceRoot,
+      };
+      nextState = {
+        ...nextState,
+        projects: nextState.projects.map((project) =>
+          project.id === workspaceProject.id ? workspaceProject : project,
+        ),
+      };
+    }
+  }
+  const localProjectOverrides = new Map([
+    // Codex desktop files this chat under the repository; app-server still reports its old folder.
+    ["01a23d1d-a0ea-7582-9f5f-5426a3d1fe8d", workspaceProject?.id],
+  ]);
   const savedThreads = state.projects.flatMap((project) =>
     (project.chats ?? [])
       .filter((chat) => chat.threadId)
@@ -575,6 +624,13 @@ async function syncCodexThreads() {
       }
     }
   }
+  if (workspaceProject) {
+    projectScopes.set(`${workspaceProject.id}\\n${workspaceRoot}`, {
+      id: workspaceProject.id,
+      name: workspaceProject.name,
+      cwd: workspaceRoot,
+    });
+  }
   try {
     const resumed = savedThreads.length
       ? await window.companion.resumeCodexThreads(savedThreads)
@@ -583,7 +639,6 @@ async function syncCodexThreads() {
       projects: [...projectScopes.values()],
       includeAll: true,
     });
-    let nextState = state;
     const errors = [...resumed, ...discovered].filter((result) => result.error);
     for (const result of resumed) {
       if (!result.threadId) continue;
@@ -595,10 +650,21 @@ async function syncCodexThreads() {
     }
     for (const thread of discovered) {
       if (!thread.threadId) continue;
+      const targetProjectId =
+        localProjectOverrides.get(thread.threadId) ?? thread.projectId;
       const existingChat = nextState.projects
         .flatMap((project) => project.chats ?? [])
         .find((item) => item.threadId === thread.threadId);
       if (existingChat) {
+        if (
+          targetProjectId &&
+          nextState.projects.some((project) => project.id === targetProjectId) &&
+          nextState.projects.find((project) =>
+            project.chats?.some((chat) => chat.id === existingChat.id),
+          )?.id !== targetProjectId
+        ) {
+          nextState = moveChatToProject(nextState, existingChat.id, targetProjectId);
+        }
         nextState = setChatStatus(
           nextState,
           existingChat.id,
@@ -621,13 +687,13 @@ async function syncCodexThreads() {
         messages: thread.messages ?? [],
       };
       const projectExists = nextState.projects.some(
-        (project) => project.id === thread.projectId,
+        (project) => project.id === targetProjectId,
       );
       nextState = projectExists
         ? {
             ...nextState,
             projects: nextState.projects.map((project) =>
-              project.id === thread.projectId
+              project.id === targetProjectId
                 ? { ...project, chats: [...(project.chats ?? []), importedChat] }
                 : project,
             ),
@@ -637,8 +703,11 @@ async function syncCodexThreads() {
             projects: [
               ...nextState.projects,
               {
-                id: thread.projectId,
-                name: thread.projectName,
+                id: targetProjectId,
+                name:
+                  targetProjectId === workspaceProject?.id
+                    ? workspaceProject.name
+                    : thread.projectName,
                 cwd: thread.cwd,
                 expanded: true,
                 chats: [importedChat],
@@ -655,6 +724,13 @@ async function syncCodexThreads() {
     isSyncingCodex = false;
     render();
   }
+}
+
+function samePath(left, right) {
+  if (typeof left !== "string" || typeof right !== "string") return false;
+  const normalize = (value) =>
+    value.replace(/\\/g, "/").replace(/\/+$/, "").toLocaleLowerCase();
+  return normalize(left) === normalize(right);
 }
 
 syncCodexThreads();

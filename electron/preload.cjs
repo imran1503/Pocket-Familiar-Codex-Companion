@@ -18,6 +18,9 @@ contextBridge.exposeInMainWorld("companion", {
   chooseProjectFolder() {
     return ipcRenderer.invoke("companion:choose-project-folder");
   },
+  getWorkspaceRoot() {
+    return ipcRenderer.invoke("companion:get-workspace-root");
+  },
   sendCodexMessage(request) {
     return ipcRenderer.invoke("codex:send-message", request);
   },

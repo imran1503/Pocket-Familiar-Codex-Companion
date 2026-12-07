@@ -138,6 +138,11 @@ ipcMain.handle("companion:choose-project-folder", async (event) => {
   return result.canceled ? null : (result.filePaths[0] ?? null);
 });
 
+ipcMain.handle("companion:get-workspace-root", (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return null;
+  return APP_ROOT;
+});
+
 ipcMain.handle("codex:send-message", async (event, request) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) {
     return { error: "This window cannot send Codex messages." };

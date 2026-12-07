@@ -265,12 +265,17 @@ class CodexAppServer {
     const candidates = [];
     if (includeAll) {
       try {
-        const page = await this.request("thread/list", {
-          limit: 100,
-          sortKey: "updated_at",
-          sourceKinds: ["cli", "vscode", "appServer"],
-        });
-        candidates.push(...(page.data ?? []).map((thread) => ({ thread })));
+        let cursor;
+        do {
+          const page = await this.request("thread/list", {
+            limit: 100,
+            sortKey: "updated_at",
+            sourceKinds: ["cli", "vscode", "appServer"],
+            ...(cursor ? { cursor } : {}),
+          });
+          candidates.push(...(page.data ?? []).map((thread) => ({ thread })));
+          cursor = page.nextCursor;
+        } while (cursor);
       } catch (error) {
         return [{ error: error.message }];
       }
@@ -278,13 +283,18 @@ class CodexAppServer {
       for (const project of projects) {
         if (!project.cwd) continue;
         try {
-          const page = await this.request("thread/list", {
-            cwd: project.cwd,
-            limit: 100,
-            sortKey: "updated_at",
-            sourceKinds: ["cli", "vscode", "appServer"],
-          });
-          candidates.push(...(page.data ?? []).map((thread) => ({ thread, project })));
+          let cursor;
+          do {
+            const page = await this.request("thread/list", {
+              cwd: project.cwd,
+              limit: 100,
+              sortKey: "updated_at",
+              sourceKinds: ["cli", "vscode", "appServer"],
+              ...(cursor ? { cursor } : {}),
+            });
+            candidates.push(...(page.data ?? []).map((thread) => ({ thread, project })));
+            cursor = page.nextCursor;
+          } while (cursor);
         } catch (error) {
           results.push({ projectId: project.id, error: error.message });
         }
@@ -300,12 +310,6 @@ class CodexAppServer {
       const chatId = existingChatId ?? `codex-${thread.id}`;
       this.threadChats.set(thread.id, chatId);
       try {
-        if (!existingChatId) {
-          await this.request("thread/resume", {
-            threadId: thread.id,
-            excludeTurns: true,
-          });
-        }
         const details = await this.request("thread/read", { threadId: thread.id });
         const cwd =
           candidate.project?.cwd ??
@@ -335,8 +339,9 @@ class CodexAppServer {
           messages,
           status: details.thread?.status ?? thread.status ?? { type: "idle" },
         });
-      } catch {
+      } catch (error) {
         this.threadChats.delete(thread.id);
+        results.push({ threadId: thread.id, error: error.message });
       }
     }
     return results;
@@ -344,13 +349,19 @@ class CodexAppServer {
 
   samePath(left, right) {
     if (typeof left !== "string" || typeof right !== "string") return false;
-    return path.resolve(left).toLocaleLowerCase() === path.resolve(right).toLocaleLowerCase();
+    return (
+      path.resolve(left).toLocaleLowerCase() === path.resolve(right).toLocaleLowerCase()
+    );
   }
 
   workspaceProject(cwd) {
     if (!cwd) return { id: "codex-unassigned", name: "Codex chats", cwd: null };
     const normalized = path.resolve(cwd);
-    const id = crypto.createHash("sha256").update(normalized.toLowerCase()).digest("hex").slice(0, 16);
+    const id = crypto
+      .createHash("sha256")
+      .update(normalized.toLowerCase())
+      .digest("hex")
+      .slice(0, 16);
     return {
       id: `workspace-${id}`,
       name: path.basename(normalized) || normalized,

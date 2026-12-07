@@ -177,6 +177,30 @@ export function setChatTitle(state, chatId, title) {
   return updateChat(state, chatId, (chat) => ({ ...chat, title }));
 }
 
+export function moveChatToProject(state, chatId, projectId) {
+  let movedChat = null;
+  const projects = state.projects.map((project) => {
+    const chats = project.chats ?? [];
+    const remainingChats = chats.filter((chat) => {
+      if (chat.id !== chatId) return true;
+      movedChat = chat;
+      return false;
+    });
+    return remainingChats.length === chats.length
+      ? project
+      : { ...project, chats: remainingChats };
+  });
+  if (!movedChat) return state;
+  return {
+    ...state,
+    projects: projects.map((project) =>
+      project.id === projectId
+        ? { ...project, expanded: true, chats: [...(project.chats ?? []), movedChat] }
+        : project,
+    ),
+  };
+}
+
 function updateChat(state, chatId, update) {
   return {
     ...state,
