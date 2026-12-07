@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
-contextBridge.exposeInMainWorld("companion", {
+const companionApi = {
   setExpanded(expanded) {
     if (typeof expanded !== "boolean") return Promise.resolve(false);
     return ipcRenderer.invoke("companion:set-expanded", expanded);
@@ -48,4 +48,11 @@ contextBridge.exposeInMainWorld("companion", {
     ipcRenderer.on("codex:event", listener);
     return () => ipcRenderer.removeListener("codex:event", listener);
   },
-});
+};
+
+if (process.env.POCKET_FAMILIAR_E2E === "1") {
+  companionApi.getE2ESentMessages = () =>
+    ipcRenderer.invoke("codex:e2e:get-sent-messages");
+}
+
+contextBridge.exposeInMainWorld("companion", companionApi);

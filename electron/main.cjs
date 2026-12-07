@@ -25,6 +25,8 @@ let mainWindow;
 let collapsedWindowDrag = null;
 let collapsedWindowPosition = null;
 const codexServer = new CodexAppServer();
+const e2eSentMessages = [];
+const e2eMode = !app.isPackaged && process.env.POCKET_FAMILIAR_E2E === "1";
 codexServer.onEvent = (message) => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send("codex:event", message);
@@ -333,6 +335,11 @@ ipcMain.handle("codex:send-message", async (event, request) => {
     return { error: "Enter a message or attach an image." };
   }
 
+  if (e2eMode) {
+    e2eSentMessages.push(structuredClone(request));
+    return { threadId: request.threadId ?? `e2e-${request.chatId}` };
+  }
+
   let imagePaths = [];
   try {
     if (!fs.statSync(request.cwd).isDirectory()) {
@@ -352,6 +359,13 @@ ipcMain.handle("codex:send-message", async (event, request) => {
     return { error: error.message ?? "Could not connect to Codex." };
   }
 });
+
+if (e2eMode) {
+  ipcMain.handle("codex:e2e:get-sent-messages", (event) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents) return [];
+    return structuredClone(e2eSentMessages);
+  });
+}
 
 ipcMain.handle("codex:resume-threads", async (event, threads) => {
   if (process.env.POCKET_FAMILIAR_DISABLE_CODEX_SYNC === "1") return [];
