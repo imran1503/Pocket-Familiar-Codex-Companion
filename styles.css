@@ -1028,7 +1028,12 @@ button {
   background: transparent;
   box-shadow: none;
   appearance: none;
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.collapsed-pet:active {
+  cursor: grabbing;
 }
 .collapsed-pet.familiar-status--running .pet-stage,
 .familiar-art.familiar-status--running,

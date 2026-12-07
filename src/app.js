@@ -24,6 +24,7 @@ let state = restoreState();
 let connectionNotice = "";
 let pendingApproval = null;
 let isSyncingCodex = true;
+let collapsedPetDrag = null;
 
 function restoreState() {
   const initial = createInitialState();
@@ -63,7 +64,7 @@ function restoreState() {
     return {
       ...initial,
       ...saved,
-      expanded: true,
+      expanded: false,
       settingsOpen: false,
       projectVisibilityOpen: false,
       projects,
@@ -159,7 +160,7 @@ function render() {
     document.querySelector(".project-visibility-list")?.scrollTop ?? null;
   if (!state.expanded) {
     app.innerHTML = `<section class="collapsed-wrap">
-      <button class="collapsed-pet familiar-status--${familiarStatus(state)}" data-action="expand" aria-label="Open Pocket Familiar, ${unreadCount(state)} chats need attention">
+      <button class="collapsed-pet familiar-status--${familiarStatus(state)}" data-action="expand" aria-label="Open Pocket Familiar, ${unreadCount(state)} chats need attention" title="Drag to move · Click to open">
         <span class="pet-sparkle pet-sparkle--one" aria-hidden="true">✦</span>
         <span class="pet-sparkle pet-sparkle--two" aria-hidden="true">✧</span>
         <span class="pet-stage">${renderCharacter(currentCharacter(), "collapsed-art")}</span>
@@ -351,6 +352,63 @@ function updateState(nextState) {
   render();
 }
 
+function finishCollapsedPetDrag(event) {
+  if (!collapsedPetDrag || event.pointerId !== collapsedPetDrag.pointerId) return;
+  const drag = collapsedPetDrag;
+  collapsedPetDrag = null;
+  void drag.startPromise
+    .then(async (started) => {
+      if (started && drag.moved) {
+        await window.companion.updateWindowDrag({ x: drag.lastX, y: drag.lastY });
+      }
+    })
+    .catch(() => {})
+    .finally(() => window.companion.endWindowDrag())
+    .catch(() => {});
+  if (!drag.moved && event.type === "pointerup") void setExpanded(true);
+}
+
+app.addEventListener("pointerdown", (event) => {
+  const pet = event.target.closest(".collapsed-pet");
+  if (!pet || event.button !== 0) return;
+  collapsedPetDrag = {
+    pointerId: event.pointerId,
+    startX: event.screenX,
+    startY: event.screenY,
+    lastX: event.screenX,
+    lastY: event.screenY,
+    moved: false,
+  };
+  try {
+    pet.setPointerCapture(event.pointerId);
+  } catch {
+    // Dragging still works if pointer capture is unavailable.
+  }
+  collapsedPetDrag.startPromise = window.companion.beginWindowDrag({
+    x: event.screenX,
+    y: event.screenY,
+  });
+});
+
+app.addEventListener("pointermove", (event) => {
+  const drag = collapsedPetDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  const deltaX = event.screenX - drag.startX;
+  const deltaY = event.screenY - drag.startY;
+  drag.lastX = event.screenX;
+  drag.lastY = event.screenY;
+  if (!drag.moved && Math.hypot(deltaX, deltaY) < 4) return;
+  drag.moved = true;
+  void drag.startPromise.then((started) => {
+    if (started) {
+      return window.companion.updateWindowDrag({ x: drag.lastX, y: drag.lastY });
+    }
+  });
+});
+
+app.addEventListener("pointerup", finishCollapsedPetDrag);
+app.addEventListener("pointercancel", finishCollapsedPetDrag);
+
 async function setExpanded(expanded) {
   updateState({ ...state, expanded });
   await window.companion.setExpanded(expanded);
@@ -364,6 +422,11 @@ app.addEventListener("click", async (event) => {
   const newChatTarget = event.target.closest("[data-project-new-chat]");
   const characterTarget = event.target.closest("[data-character]");
   const approvalTarget = event.target.closest("[data-approval]");
+
+  if (actionTarget?.dataset.action === "expand" && event.detail > 0) {
+    event.preventDefault();
+    return;
+  }
 
   if (projectFolderTarget) {
     await chooseProjectFolder(projectFolderTarget.dataset.projectFolder);
@@ -791,6 +854,68 @@ async function syncCodexThreads() {
     }
     connectionNotice = errors[0]?.error ?? "";
     isSyncingCodex = false;
+    // Codex requests await the server; merge into live UI state, not the stale pre-sync snapshot.
+    const latestState = state;
+    const latestProjectsById = new Map(
+      latestState.projects.map((project) => [project.id, project]),
+    );
+    const syncedProjectIds = new Set(nextState.projects.map((project) => project.id));
+    const syncedChatIds = new Set(
+      nextState.projects.flatMap((project) =>
+        (project.chats ?? []).map((chat) => chat.id),
+      ),
+    );
+    const mergedProjects = nextState.projects.map((syncedProject) => {
+      const latestProject = latestProjectsById.get(syncedProject.id);
+      if (!latestProject) return syncedProject;
+
+      const latestChatsById = new Map(
+        (latestProject.chats ?? []).map((chat) => [chat.id, chat]),
+      );
+      const mergedChatIds = new Set();
+      const mergedChats = (syncedProject.chats ?? []).map((syncedChat) => {
+        mergedChatIds.add(syncedChat.id);
+        const latestChat = latestChatsById.get(syncedChat.id);
+        if (!latestChat) return syncedChat;
+        return {
+          ...syncedChat,
+          ...latestChat,
+          messages: latestChat.messages?.length
+            ? latestChat.messages
+            : syncedChat.messages,
+        };
+      });
+      mergedChats.push(
+        ...(latestProject.chats ?? []).filter(
+          (chat) => !mergedChatIds.has(chat.id) && !syncedChatIds.has(chat.id),
+        ),
+      );
+
+      return {
+        ...syncedProject,
+        expanded: latestProject.expanded,
+        visible: latestProject.visible,
+        cwd: latestProject.cwd ?? syncedProject.cwd,
+        chats: mergedChats,
+      };
+    });
+    mergedProjects.push(
+      ...latestState.projects.filter((project) => !syncedProjectIds.has(project.id)),
+    );
+    const mergedChatIds = new Set(
+      mergedProjects.flatMap((project) => (project.chats ?? []).map((chat) => chat.id)),
+    );
+    nextState = {
+      ...nextState,
+      activeChatId: mergedChatIds.has(latestState.activeChatId)
+        ? latestState.activeChatId
+        : nextState.activeChatId,
+      expanded: latestState.expanded,
+      settingsOpen: latestState.settingsOpen,
+      projectDialogOpen: latestState.projectDialogOpen,
+      projectVisibilityOpen: latestState.projectVisibilityOpen,
+      projects: mergedProjects,
+    };
     updateState(nextState);
   } catch (error) {
     connectionNotice = error.message || "Could not connect to Codex.";

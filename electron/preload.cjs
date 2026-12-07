@@ -5,6 +5,15 @@ contextBridge.exposeInMainWorld("companion", {
     if (typeof expanded !== "boolean") return Promise.resolve(false);
     return ipcRenderer.invoke("companion:set-expanded", expanded);
   },
+  beginWindowDrag(pointer) {
+    return ipcRenderer.invoke("companion:begin-window-drag", pointer);
+  },
+  updateWindowDrag(pointer) {
+    return ipcRenderer.invoke("companion:update-window-drag", pointer);
+  },
+  endWindowDrag() {
+    return ipcRenderer.invoke("companion:end-window-drag");
+  },
   onCollapsed(callback) {
     if (typeof callback !== "function") return;
     ipcRenderer.on("companion:collapsed", callback);

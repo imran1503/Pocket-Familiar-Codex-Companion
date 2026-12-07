@@ -11,6 +11,8 @@ const WINDOW_SIZES = {
 };
 
 let mainWindow;
+let collapsedWindowDrag = null;
+let collapsedWindowPosition = null;
 const codexServer = new CodexAppServer();
 codexServer.onEvent = (message) => {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -49,8 +51,18 @@ function positionForState(size, referenceBounds, center = false, alignLeft = fal
   };
 }
 
+function positionAt(size, x, y) {
+  const display = screen.getDisplayMatching({ x, y, ...size });
+  const { x: workX, y: workY, width, height } = display.workArea;
+  return {
+    x: Math.round(Math.max(workX, Math.min(workX + width - size.width, x))),
+    y: Math.round(Math.max(workY, Math.min(workY + height - size.height, y))),
+    ...size,
+  };
+}
+
 function createMainWindow() {
-  const initialBounds = positionForState(WINDOW_SIZES.expanded);
+  const initialBounds = positionForState(WINDOW_SIZES.collapsed);
   mainWindow = new BrowserWindow({
     ...initialBounds,
     show: false,
@@ -59,8 +71,8 @@ function createMainWindow() {
     backgroundColor: "#00000000",
     resizable: true,
     maximizable: true,
-    minWidth: 900,
-    minHeight: 600,
+    minWidth: 72,
+    minHeight: 72,
     minimizable: true,
     alwaysOnTop: true,
     skipTaskbar: false,
@@ -100,10 +112,22 @@ function createMainWindow() {
 
 function setWindowExpanded(expanded) {
   if (!mainWindow) return false;
+  collapsedWindowDrag = null;
   const size = expanded ? WINDOW_SIZES.expanded : WINDOW_SIZES.collapsed;
+  const currentBounds = mainWindow.getBounds();
+  if (expanded && currentBounds.width < WINDOW_SIZES.expanded.width) {
+    collapsedWindowPosition = { x: currentBounds.x, y: currentBounds.y };
+  }
   if (mainWindow.isMaximized()) mainWindow.unmaximize();
   mainWindow.setMinimumSize(expanded ? 900 : 72, expanded ? 600 : 72);
-  mainWindow.setBounds(positionForState(size, mainWindow.getBounds()));
+  const nextBounds =
+    !expanded && collapsedWindowPosition
+      ? positionAt(size, collapsedWindowPosition.x, collapsedWindowPosition.y)
+      : positionForState(size, currentBounds);
+  mainWindow.setBounds(nextBounds);
+  if (!expanded) {
+    collapsedWindowPosition = { x: nextBounds.x, y: nextBounds.y };
+  }
   mainWindow.show();
   mainWindow.setAlwaysOnTop(true, "floating");
   return true;
@@ -114,6 +138,60 @@ ipcMain.handle("companion:set-expanded", (event, expanded) => {
   if (typeof expanded !== "boolean") return false;
 
   return setWindowExpanded(expanded);
+});
+
+ipcMain.handle("companion:begin-window-drag", (event, pointer) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return false;
+  if (
+    mainWindow.getBounds().width >= WINDOW_SIZES.expanded.width ||
+    !pointer ||
+    !Number.isFinite(pointer.x) ||
+    !Number.isFinite(pointer.y)
+  ) {
+    return false;
+  }
+  const bounds = mainWindow.getBounds();
+  collapsedWindowDrag = {
+    pointerX: pointer.x,
+    pointerY: pointer.y,
+    windowX: bounds.x,
+    windowY: bounds.y,
+  };
+  return true;
+});
+
+ipcMain.handle("companion:update-window-drag", (event, pointer) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents || !collapsedWindowDrag) {
+    return false;
+  }
+  if (!pointer || !Number.isFinite(pointer.x) || !Number.isFinite(pointer.y)) {
+    return false;
+  }
+  const bounds = mainWindow.getBounds();
+  const workArea = screen.getDisplayNearestPoint({ x: pointer.x, y: pointer.y }).workArea;
+  const x = Math.max(
+    workArea.x,
+    Math.min(
+      workArea.x + workArea.width - bounds.width,
+      collapsedWindowDrag.windowX + pointer.x - collapsedWindowDrag.pointerX,
+    ),
+  );
+  const y = Math.max(
+    workArea.y,
+    Math.min(
+      workArea.y + workArea.height - bounds.height,
+      collapsedWindowDrag.windowY + pointer.y - collapsedWindowDrag.pointerY,
+    ),
+  );
+  mainWindow.setPosition(Math.round(x), Math.round(y));
+  collapsedWindowPosition = { x: Math.round(x), y: Math.round(y) };
+  return true;
+});
+
+ipcMain.handle("companion:end-window-drag", (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return false;
+  collapsedWindowDrag = null;
+  return true;
 });
 
 ipcMain.handle("companion:toggle-maximize", (event) => {

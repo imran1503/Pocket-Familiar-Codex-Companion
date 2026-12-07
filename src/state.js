@@ -17,7 +17,7 @@ export const characterPresets = [
 
 export function createInitialState() {
   return {
-    expanded: true,
+    expanded: false,
     activeChatId: null,
     activeCharacterId: "ei",
     settingsOpen: false,
