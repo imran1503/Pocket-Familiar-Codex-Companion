@@ -5,6 +5,7 @@ const { app, BrowserWindow, dialog, ipcMain, screen } = require("electron");
 const { CodexAppServer } = require("./codex.cjs");
 
 const APP_ROOT = path.resolve(__dirname, "..");
+const WINDOW_POSITION_FILE = "collapsed-window-position.json";
 const WINDOW_SIZES = {
   expanded: { width: 900, height: 600 },
   collapsed: { width: 104, height: 92 },
@@ -61,8 +62,32 @@ function positionAt(size, x, y) {
   };
 }
 
+function loadCollapsedWindowPosition() {
+  try {
+    const positionPath = path.join(app.getPath("userData"), WINDOW_POSITION_FILE);
+    const saved = JSON.parse(fs.readFileSync(positionPath, "utf8"));
+    if (!Number.isFinite(saved.x) || !Number.isFinite(saved.y)) return null;
+    return { x: saved.x, y: saved.y };
+  } catch {
+    return null;
+  }
+}
+
+function saveCollapsedWindowPosition(position) {
+  try {
+    const positionPath = path.join(app.getPath("userData"), WINDOW_POSITION_FILE);
+    fs.writeFileSync(positionPath, JSON.stringify(position), "utf8");
+  } catch {
+    // Keep dragging and collapsing usable if the OS settings folder is unavailable.
+  }
+}
+
 function createMainWindow() {
-  const initialBounds = positionForState(WINDOW_SIZES.collapsed);
+  const savedPosition = loadCollapsedWindowPosition();
+  const initialBounds = savedPosition
+    ? positionAt(WINDOW_SIZES.collapsed, savedPosition.x, savedPosition.y)
+    : positionForState(WINDOW_SIZES.collapsed);
+  collapsedWindowPosition = { x: initialBounds.x, y: initialBounds.y };
   mainWindow = new BrowserWindow({
     ...initialBounds,
     show: false,
@@ -127,6 +152,7 @@ function setWindowExpanded(expanded) {
   mainWindow.setBounds(nextBounds);
   if (!expanded) {
     collapsedWindowPosition = { x: nextBounds.x, y: nextBounds.y };
+    saveCollapsedWindowPosition(collapsedWindowPosition);
   }
   mainWindow.show();
   mainWindow.setAlwaysOnTop(true, "floating");
@@ -191,6 +217,11 @@ ipcMain.handle("companion:update-window-drag", (event, pointer) => {
 ipcMain.handle("companion:end-window-drag", (event) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) return false;
   collapsedWindowDrag = null;
+  if (mainWindow.getBounds().width < WINDOW_SIZES.expanded.width) {
+    const { x, y } = mainWindow.getBounds();
+    collapsedWindowPosition = { x, y };
+    saveCollapsedWindowPosition(collapsedWindowPosition);
+  }
   return true;
 });
 

@@ -505,6 +505,64 @@ button {
   height: 116px;
   margin-top: 4px;
 }
+.familiar-status-label {
+  position: absolute;
+  z-index: 3;
+  bottom: 88px;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid rgba(226, 196, 246, 0.3);
+  border-radius: 999px;
+  color: #f8edff;
+  background: rgba(32, 19, 45, 0.94);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgba(8, 4, 14, 0.4);
+  pointer-events: none;
+}
+.familiar-status-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: #43d1a4;
+}
+.familiar-status-label--running .familiar-status-dot {
+  background: #c778f5;
+  animation: status-breathe 1s ease-in-out infinite alternate;
+}
+.familiar-status-label--needs-input .familiar-status-dot {
+  background: #f3c952;
+  box-shadow: 0 0 8px rgba(243, 201, 82, 0.8);
+}
+.pet-status-label {
+  position: absolute;
+  z-index: 3;
+  top: -7px;
+  left: -8px;
+  padding: 4px 6px;
+  border: 1px solid rgba(226, 196, 246, 0.38);
+  border-radius: 999px;
+  color: #f8edff;
+  background: rgba(32, 19, 45, 0.96);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.pet-status-label--running {
+  border-color: rgba(199, 120, 245, 0.8);
+  box-shadow: 0 0 9px rgba(199, 120, 245, 0.65);
+}
+.pet-status-label--needs-input {
+  border-color: rgba(243, 201, 82, 0.8);
+  color: #ffe89a;
+}
 .settings-link:hover {
   background: #56376e;
 }
@@ -539,8 +597,32 @@ button {
 }
 .connection-notice {
   margin: 0 15px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   color: #f1d9a8;
   font-size: 11px;
+}
+.connection-notice button {
+  flex: none;
+  padding: 5px 8px;
+  border: 1px solid rgba(237, 203, 143, 0.56);
+  border-radius: 7px;
+  color: #f7e8c2;
+  background: rgba(107, 69, 127, 0.74);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.connection-notice button:hover {
+  background: rgba(142, 88, 164, 0.9);
+}
+.message-delivery-error {
+  display: block;
+  margin: 5px 9px 0;
+  color: #f0c968;
+  font-size: 10px;
 }
 .codex-approval {
   margin: 0 14px 10px;
@@ -1114,6 +1196,16 @@ button {
   font-size: 12px;
   font-weight: 800;
   animation: badge-pulse 2.4s ease-in-out infinite;
+}
+@keyframes status-breathe {
+  from {
+    opacity: 0.55;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.2);
+  }
 }
 @keyframes familiar-idle {
   0%,

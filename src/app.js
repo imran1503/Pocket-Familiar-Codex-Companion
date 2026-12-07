@@ -8,6 +8,7 @@ import {
   clearChatMessages,
   createInitialState,
   familiarStatus,
+  markMessageNotSent,
   moveChatToProject,
   replaceMessage,
   replaceChatMessages,
@@ -22,6 +23,7 @@ const app = document.querySelector("#app");
 const STORAGE_KEY = "pocket-familiar-state-v1";
 let state = restoreState();
 let connectionNotice = "";
+let connectionActionProjectId = null;
 let pendingApproval = null;
 let isSyncingCodex = true;
 let collapsedPetDrag = null;
@@ -158,9 +160,11 @@ function render() {
   const projectListScrollTop = document.querySelector(".project-list")?.scrollTop ?? null;
   const visibilityListScrollTop =
     document.querySelector(".project-visibility-list")?.scrollTop ?? null;
+  const status = familiarStatus(state);
   if (!state.expanded) {
     app.innerHTML = `<section class="collapsed-wrap">
-      <button class="collapsed-pet familiar-status--${familiarStatus(state)}" data-action="expand" aria-label="Open Pocket Familiar, ${unreadCount(state)} chats need attention" title="Drag to move · Click to open">
+      <button class="collapsed-pet familiar-status--${status}" data-action="expand" aria-label="Open Pocket Familiar. ${statusLabel(status)} across projects. ${unreadCount(state)} chats need attention." title="${statusLabel(status)} across projects · Drag to move · Click to open">
+        ${status !== "ready" ? `<span class="pet-status-label pet-status-label--${status}">${statusLabel(status)}</span>` : ""}
         <span class="pet-sparkle pet-sparkle--one" aria-hidden="true">✦</span>
         <span class="pet-sparkle pet-sparkle--two" aria-hidden="true">✧</span>
         <span class="pet-stage">${renderCharacter(currentCharacter(), "collapsed-art")}</span>
@@ -202,7 +206,10 @@ function render() {
         </nav>
         <div class="sidebar-footer">
           <div class="sidebar-flourish" aria-hidden="true">◌</div>
-          ${renderCharacter(character, `sidebar-character familiar-status--${familiarStatus(state)}`)}
+          ${renderCharacter(character, `sidebar-character familiar-status--${status}`)}
+          <div class="familiar-status-label familiar-status-label--${status}" role="status" aria-live="polite">
+            <span class="familiar-status-dot" aria-hidden="true"></span>${statusLabel(status)}
+          </div>
           <button class="settings-link" data-action="settings" aria-label="Character settings" title="Character settings">⚙</button>
         </div>
       </aside>
@@ -212,7 +219,7 @@ function render() {
           ${chat?.preview && !chat?.messages?.length ? `<p class="preview-note">${escapeHtml(chat.preview)}</p>` : ""}
           ${chat?.threadId ? "" : `<p class="preview-note">Sample preview · Choose a project folder to start Codex</p>`}
         </section>
-        ${connectionNotice ? `<p class="connection-notice" role="status">${escapeHtml(connectionNotice)}</p>` : ""}
+        ${connectionNotice ? `<div class="connection-notice" role="status"><span>${escapeHtml(connectionNotice)}</span>${connectionActionProjectId ? `<button data-new-chat-after-error="${escapeHtml(connectionActionProjectId)}">New companion chat</button>` : ""}</div>` : ""}
         ${pendingApproval ? renderApproval(pendingApproval) : ""}
         <form class="composer" id="composer">
           <textarea name="prompt" rows="1" placeholder="Message Codex…" aria-label="Message Codex"></textarea>
@@ -268,7 +275,7 @@ function renderMessage(message) {
   }
 
   if (message.role === "user") {
-    return `<article class="message message--user"><span class="user-avatar" aria-hidden="true">●</span><div class="user-bubble">${escapeHtml(message.text)}</div></article>`;
+    return `<article class="message message--user"><span class="user-avatar" aria-hidden="true">●</span><div><div class="user-bubble">${escapeHtml(message.text)}</div>${message.deliveryError ? `<small class="message-delivery-error">${escapeHtml(message.deliveryError)}</small>` : ""}</div></article>`;
   }
 
   return `<article class="answer-card"><span class="answer-crest" aria-hidden="true">✿</span><div class="answer-content"><small>POCKET FAMILIAR <time>${escapeHtml(message.time)}</time></small><p>${escapeHtml(message.text)}</p></div><span class="answer-blossoms" aria-hidden="true">✿<br />❀</span></article>`;
@@ -420,6 +427,7 @@ app.addEventListener("click", async (event) => {
   const projectTarget = event.target.closest("[data-project-toggle]");
   const projectFolderTarget = event.target.closest("[data-project-folder]");
   const newChatTarget = event.target.closest("[data-project-new-chat]");
+  const newChatAfterErrorTarget = event.target.closest("[data-new-chat-after-error]");
   const characterTarget = event.target.closest("[data-character]");
   const approvalTarget = event.target.closest("[data-approval]");
 
@@ -437,6 +445,17 @@ app.addEventListener("click", async (event) => {
       (item) => item.id === newChatTarget.dataset.projectNewChat,
     );
     if (project) updateState(addChat(state, project.id));
+    return;
+  }
+  if (newChatAfterErrorTarget) {
+    const project = state.projects.find(
+      (item) => item.id === newChatAfterErrorTarget.dataset.newChatAfterError,
+    );
+    if (project) {
+      connectionNotice = "";
+      connectionActionProjectId = null;
+      updateState(addChat(state, project.id));
+    }
     return;
   }
   if (approvalTarget && pendingApproval) {
@@ -553,8 +572,9 @@ app.addEventListener("submit", async (event) => {
   let sentState = chat.threadId ? state : clearChatMessages(state, chatId);
   if (chat.title === "New chat")
     sentState = setChatTitle(sentState, chatId, text.slice(0, 48));
+  const userMessageId = `user-${Date.now()}`;
   sentState = addMessage(sentState, chatId, {
-    id: `user-${Date.now()}`,
+    id: userMessageId,
     role: "user",
     kind: "text",
     text,
@@ -574,8 +594,20 @@ app.addEventListener("submit", async (event) => {
     updateState(setChatThreadId(state, chatId, result.threadId, chat.cwd ?? project.cwd));
     connectionNotice = "";
   } catch (error) {
-    connectionNotice = error.message || "Could not connect to Codex.";
-    updateState(setChatStatus(state, chatId, "needs-input"));
+    const isActiveWriter = /already has an active writer/i.test(error.message ?? "");
+    if (isActiveWriter) {
+      const reason = "Not sent: this thread is open in another Codex session.";
+      connectionNotice =
+        "This message was not sent because Codex Desktop owns this thread.";
+      connectionActionProjectId = project.id;
+      let failedState = markMessageNotSent(state, chatId, userMessageId, reason);
+      failedState = setChatStatus(failedState, chatId, chat.status ?? "ready");
+      updateState(failedState);
+    } else {
+      connectionNotice = error.message || "Could not connect to Codex.";
+      connectionActionProjectId = null;
+      updateState(setChatStatus(state, chatId, "needs-input"));
+    }
   }
   render();
 });
@@ -626,6 +658,14 @@ window.companion.onCodexEvent((message) => {
   }
   if (message.method === "companion/disconnected") {
     connectionNotice = params.message ?? "Codex disconnected.";
+    const runningChats = state.projects
+      .flatMap((project) => project.chats ?? [])
+      .filter((item) => item.threadId && item.status === "running");
+    let nextState = state;
+    for (const runningChat of runningChats) {
+      nextState = setChatStatus(nextState, runningChat.id, "ready");
+    }
+    if (nextState !== state) updateState(nextState);
     render();
     return;
   }
@@ -852,7 +892,9 @@ async function syncCodexThreads() {
           };
       if (!nextState.activeChatId) nextState.activeChatId = importedChat.id;
     }
-    connectionNotice = errors[0]?.error ?? "";
+    const activeWriterError = resumed.find(
+      (result) => result.error && /already has an active writer/i.test(result.error),
+    );
     isSyncingCodex = false;
     // Codex requests await the server; merge into live UI state, not the stale pre-sync snapshot.
     const latestState = state;
@@ -916,6 +958,51 @@ async function syncCodexThreads() {
       projectVisibilityOpen: latestState.projectVisibilityOpen,
       projects: mergedProjects,
     };
+    if (activeWriterError) {
+      const blockedChat = nextState.projects
+        .flatMap((project) => project.chats ?? [])
+        .find((chat) => chat.threadId === activeWriterError.threadId);
+      const blockedProject = nextState.projects.find((project) =>
+        project.chats?.some((chat) => chat.id === blockedChat?.id),
+      );
+      const importedThread = discovered.find(
+        (thread) => thread.threadId === activeWriterError.threadId,
+      );
+      const lastLocalUserMessage = [...(blockedChat?.messages ?? [])]
+        .reverse()
+        .find((message) => message.role === "user" && /^user-\d+$/.test(message.id));
+      const messageIsInCodexHistory = importedThread?.messages?.some(
+        (message) =>
+          message.role === "user" && message.text === lastLocalUserMessage?.text,
+      );
+      if (
+        blockedChat &&
+        lastLocalUserMessage &&
+        Array.isArray(importedThread?.messages) &&
+        !messageIsInCodexHistory
+      ) {
+        nextState = markMessageNotSent(
+          nextState,
+          blockedChat.id,
+          lastLocalUserMessage.id,
+          "Not sent: this thread is open in another Codex session.",
+        );
+      }
+      if (blockedChat) {
+        nextState = setChatStatus(
+          nextState,
+          blockedChat.id,
+          mapThreadStatus(importedThread?.status),
+        );
+      }
+      connectionNotice = blockedProject
+        ? "This thread is open in Codex Desktop. Start a separate companion chat to continue here."
+        : "A Codex thread is open in another session and can’t be continued here.";
+      connectionActionProjectId = blockedProject?.id ?? null;
+    } else {
+      connectionNotice = errors[0]?.error ?? "";
+      connectionActionProjectId = null;
+    }
     updateState(nextState);
   } catch (error) {
     connectionNotice = error.message || "Could not connect to Codex.";

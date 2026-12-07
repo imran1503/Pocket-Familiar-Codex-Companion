@@ -82,8 +82,8 @@ export function unreadCount(state) {
 
 export function familiarStatus(state) {
   const chats = allChats(state).filter((chat) => chat.threadId);
-  if (chats.some((chat) => chat.status === "needs-input")) return "needs-input";
   if (chats.some((chat) => chat.status === "running")) return "running";
+  if (chats.some((chat) => chat.status === "needs-input")) return "needs-input";
   return "ready";
 }
 
@@ -117,6 +117,15 @@ export function addMessage(state, chatId, message) {
       ),
     })),
   };
+}
+
+export function markMessageNotSent(state, chatId, messageId, reason) {
+  return updateChat(state, chatId, (chat) => ({
+    ...chat,
+    messages: (chat.messages ?? []).map((message) =>
+      message.id === messageId ? { ...message, deliveryError: reason } : message,
+    ),
+  }));
 }
 
 export function setChatStatus(state, chatId, status) {
