@@ -21,12 +21,17 @@ import {
 
 const app = document.querySelector("#app");
 const STORAGE_KEY = "pocket-familiar-state-v1";
+const IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024;
+const MAX_IMAGE_ATTACHMENTS = 4;
 let state = restoreState();
 let connectionNotice = "";
 let connectionActionProjectId = null;
 let pendingApproval = null;
 let isSyncingCodex = true;
 let collapsedPetDrag = null;
+let pendingImageAttachments = [];
 
 function restoreState() {
   const initial = createInitialState();
@@ -85,7 +90,23 @@ function persistState(nextState) {
     localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({
-        projects: nextState.projects,
+        projects: nextState.projects.map((project) => ({
+          ...project,
+          chats: (project.chats ?? []).map((chat) => ({
+            ...chat,
+            messages: (chat.messages ?? []).map((message) => ({
+              ...message,
+              ...(message.attachments
+                ? {
+                    attachments: message.attachments.map(({ name, mimeType }) => ({
+                      name,
+                      mimeType,
+                    })),
+                  }
+                : {}),
+            })),
+          })),
+        })),
         activeChatId: nextState.activeChatId,
         activeCharacterId: nextState.activeCharacterId,
         characters: nextState.characters,
@@ -222,8 +243,13 @@ function render() {
         ${connectionNotice ? `<div class="connection-notice" role="status"><span>${escapeHtml(connectionNotice)}</span>${connectionActionProjectId ? `<button data-new-chat-after-error="${escapeHtml(connectionActionProjectId)}">New companion chat</button>` : ""}</div>` : ""}
         ${pendingApproval ? renderApproval(pendingApproval) : ""}
         <form class="composer" id="composer">
-          <textarea name="prompt" rows="1" placeholder="Message Codex…" aria-label="Message Codex"></textarea>
-          <button class="send-button" type="submit" aria-label="Send message to Codex" ${project ? "" : "disabled"}>➤</button>
+          ${pendingImageAttachments.length ? `<div class="composer-attachments" aria-label="Attached images">${pendingImageAttachments.map((image) => `<div class="composer-attachment"><img src="${escapeHtml(image.previewUrl)}" alt="${escapeHtml(image.name)}" title="${escapeHtml(image.name)}" /><button type="button" data-remove-image="${escapeHtml(image.id)}" aria-label="Remove ${escapeHtml(image.name)}">×</button></div>`).join("")}</div>` : ""}
+          <div class="composer-controls">
+            <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
+            <button class="image-attach-button" type="button" data-action="attach-image" aria-label="Attach images" title="Attach images"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
+            <textarea name="prompt" rows="1" placeholder="Message Codex…" aria-label="Message Codex"></textarea>
+            <button class="send-button" type="submit" aria-label="Send message to Codex" ${project ? "" : "disabled"}>➤</button>
+          </div>
         </form>
       </main>
     </div>
@@ -275,7 +301,14 @@ function renderMessage(message) {
   }
 
   if (message.role === "user") {
-    return `<article class="message message--user"><span class="user-avatar" aria-hidden="true">●</span><div><div class="user-bubble">${escapeHtml(message.text)}</div>${message.deliveryError ? `<small class="message-delivery-error">${escapeHtml(message.deliveryError)}</small>` : ""}</div></article>`;
+    const attachments = (message.attachments ?? [])
+      .map((image) =>
+        image.dataUrl
+          ? `<img class="user-image-attachment" src="${escapeHtml(image.dataUrl)}" alt="${escapeHtml(image.name)}" title="${escapeHtml(image.name)}" />`
+          : `<span class="user-image-placeholder">▧ ${escapeHtml(image.name || "Image attachment")}</span>`,
+      )
+      .join("");
+    return `<article class="message message--user"><span class="user-avatar" aria-hidden="true">●</span><div class="user-message-content">${attachments ? `<div class="user-image-attachments">${attachments}</div>` : ""}${message.text ? `<div class="user-bubble">${escapeHtml(message.text)}</div>` : ""}${message.deliveryError ? `<small class="message-delivery-error">${escapeHtml(message.deliveryError)}</small>` : ""}</div></article>`;
   }
 
   return `<article class="answer-card"><span class="answer-crest" aria-hidden="true">✿</span><div class="answer-content"><small>POCKET FAMILIAR <time>${escapeHtml(message.time)}</time></small><p>${escapeHtml(message.text)}</p></div><span class="answer-blossoms" aria-hidden="true">✿<br />❀</span></article>`;
@@ -353,6 +386,57 @@ function clockTime() {
   );
 }
 
+function addImageFiles(files) {
+  let totalBytes = pendingImageAttachments.reduce(
+    (total, image) => total + image.file.size,
+    0,
+  );
+  let notice = "";
+  for (const file of files) {
+    if (pendingImageAttachments.length >= MAX_IMAGE_ATTACHMENTS) {
+      notice = `Attach up to ${MAX_IMAGE_ATTACHMENTS} images per message.`;
+      break;
+    }
+    if (!IMAGE_MIME_TYPES.has(file.type)) {
+      notice = "Use PNG, JPEG, WebP, or GIF images.";
+      continue;
+    }
+    if (file.size > MAX_IMAGE_BYTES || totalBytes + file.size > MAX_TOTAL_IMAGE_BYTES) {
+      notice = "Keep each image under 8 MB and all images under 20 MB.";
+      continue;
+    }
+    totalBytes += file.size;
+    pendingImageAttachments.push({
+      id: `image-${crypto.randomUUID()}`,
+      file,
+      name: file.name || "Pasted image",
+      mimeType: file.type,
+      previewUrl: URL.createObjectURL(file),
+    });
+  }
+  if (notice) connectionNotice = notice;
+  render();
+  document.querySelector('#composer [name="prompt"]')?.focus();
+}
+
+function readImageAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      typeof reader.result === "string"
+        ? resolve(reader.result)
+        : reject(new Error(`Could not read ${file.name || "the attached image"}.`));
+    reader.onerror = () =>
+      reject(new Error(`Could not read ${file.name || "the attached image"}.`));
+    reader.readAsDataURL(file);
+  });
+}
+
+function clearPendingImageAttachments() {
+  for (const image of pendingImageAttachments) URL.revokeObjectURL(image.previewUrl);
+  pendingImageAttachments = [];
+}
+
 function updateState(nextState) {
   state = nextState;
   persistState(state);
@@ -416,6 +500,18 @@ app.addEventListener("pointermove", (event) => {
 app.addEventListener("pointerup", finishCollapsedPetDrag);
 app.addEventListener("pointercancel", finishCollapsedPetDrag);
 
+app.addEventListener(
+  "pointerdown",
+  (event) => {
+    const collapseButton = event.target.closest('[data-action="collapse"]');
+    if (!collapseButton || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void setExpanded(false);
+  },
+  true,
+);
+
 async function setExpanded(expanded) {
   updateState({ ...state, expanded });
   await window.companion.setExpanded(expanded);
@@ -423,6 +519,7 @@ async function setExpanded(expanded) {
 
 app.addEventListener("click", async (event) => {
   const actionTarget = event.target.closest("[data-action]");
+  const removeImageTarget = event.target.closest("[data-remove-image]");
   const chatTarget = event.target.closest("[data-chat]");
   const projectTarget = event.target.closest("[data-project-toggle]");
   const projectFolderTarget = event.target.closest("[data-project-folder]");
@@ -431,10 +528,24 @@ app.addEventListener("click", async (event) => {
   const characterTarget = event.target.closest("[data-character]");
   const approvalTarget = event.target.closest("[data-approval]");
 
+  if (removeImageTarget) {
+    const image = pendingImageAttachments.find(
+      (item) => item.id === removeImageTarget.dataset.removeImage,
+    );
+    if (image) URL.revokeObjectURL(image.previewUrl);
+    pendingImageAttachments = pendingImageAttachments.filter(
+      (item) => item.id !== removeImageTarget.dataset.removeImage,
+    );
+    render();
+    document.querySelector('#composer [name="prompt"]')?.focus();
+    return;
+  }
+
   if (actionTarget?.dataset.action === "expand" && event.detail > 0) {
     event.preventDefault();
     return;
   }
+  if (actionTarget?.dataset.action === "collapse" && event.detail > 0) return;
 
   if (projectFolderTarget) {
     await chooseProjectFolder(projectFolderTarget.dataset.projectFolder);
@@ -490,6 +601,7 @@ app.addEventListener("click", async (event) => {
   const action = actionTarget.dataset.action;
   if (action === "expand") await setExpanded(true);
   if (action === "collapse") await setExpanded(false);
+  if (action === "attach-image") document.querySelector("#image-input")?.click();
   if (action === "maximize") await window.companion.toggleMaximize();
   if (action === "quit") await window.companion.quit();
   if (action === "settings") updateState({ ...state, settingsOpen: true });
@@ -524,6 +636,13 @@ app.addEventListener("click", async (event) => {
 });
 
 app.addEventListener("change", (event) => {
+  const imageInput = event.target.closest("#image-input");
+  if (imageInput) {
+    const files = [...(imageInput.files ?? [])];
+    imageInput.value = "";
+    if (files.length) addImageFiles(files);
+    return;
+  }
   const visibilityInput = event.target.closest("[data-project-visible]");
   if (!visibilityInput) return;
   const projectId = visibilityInput.dataset.projectVisible;
@@ -540,6 +659,17 @@ app.addEventListener("change", (event) => {
     ?.focus();
 });
 
+app.addEventListener("paste", (event) => {
+  if (!event.target.closest('#composer [name="prompt"]')) return;
+  const imageFiles = [...(event.clipboardData?.items ?? [])]
+    .filter((item) => item.type.startsWith("image/"))
+    .map((item) => item.getAsFile())
+    .filter(Boolean);
+  if (!imageFiles.length) return;
+  event.preventDefault();
+  addImageFiles(imageFiles);
+});
+
 app.addEventListener("submit", async (event) => {
   if (event.target.id === "new-project-form") {
     event.preventDefault();
@@ -552,7 +682,22 @@ app.addEventListener("submit", async (event) => {
   const input = event.target.elements.prompt;
   const text = input.value.trim();
   const chat = activeChat(state);
-  if (!text || !chat) return;
+  if (!chat || (!text && !pendingImageAttachments.length)) return;
+
+  let imageInputs;
+  try {
+    imageInputs = await Promise.all(
+      pendingImageAttachments.map(async (image) => ({
+        name: image.name,
+        mimeType: image.mimeType,
+        dataUrl: await readImageAsDataUrl(image.file),
+      })),
+    );
+  } catch (error) {
+    connectionNotice = error.message || "Could not read the attached image.";
+    render();
+    return;
+  }
 
   const chatId = chat.id;
   let project = state.projects.find((item) =>
@@ -570,14 +715,21 @@ app.addEventListener("submit", async (event) => {
   }
 
   let sentState = chat.threadId ? state : clearChatMessages(state, chatId);
-  if (chat.title === "New chat")
-    sentState = setChatTitle(sentState, chatId, text.slice(0, 48));
+  if (chat.title === "New chat") {
+    const title = text || `Image: ${imageInputs[0]?.name ?? "attachment"}`;
+    sentState = setChatTitle(sentState, chatId, title.slice(0, 48));
+  }
   const userMessageId = `user-${Date.now()}`;
   sentState = addMessage(sentState, chatId, {
     id: userMessageId,
     role: "user",
     kind: "text",
     text,
+    attachments: imageInputs.map(({ name, mimeType, dataUrl }) => ({
+      name,
+      mimeType,
+      dataUrl,
+    })),
     time: clockTime(),
   });
   updateState(sentState);
@@ -589,10 +741,12 @@ app.addEventListener("submit", async (event) => {
       text,
       threadId: chat.threadId,
       chatId,
+      images: imageInputs,
     });
     if (result.error) throw new Error(result.error);
     updateState(setChatThreadId(state, chatId, result.threadId, chat.cwd ?? project.cwd));
     connectionNotice = "";
+    clearPendingImageAttachments();
   } catch (error) {
     const isActiveWriter = /already has an active writer/i.test(error.message ?? "");
     if (isActiveWriter) {

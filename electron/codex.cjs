@@ -1,5 +1,6 @@
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
+const fs = require("node:fs/promises");
 const path = require("node:path");
 const readline = require("node:readline");
 
@@ -12,6 +13,7 @@ class CodexAppServer {
     this.approvals = new Map();
     this.threadChats = new Map();
     this.activeItems = new Map();
+    this.pendingImageFiles = new Map();
     this.ready = null;
     this.onEvent = () => {};
   }
@@ -93,6 +95,9 @@ class CodexAppServer {
       if (itemId) this.activeItems.delete(`${message.params.threadId}:${itemId}`);
     }
     const threadId = message.params?.threadId ?? message.params?.turn?.threadId;
+    if (message.method === "turn/completed" && threadId) {
+      void this.cleanupThreadImages(threadId);
+    }
     this.onEvent({
       ...message,
       companionChatId: threadId ? this.threadChats.get(threadId) : undefined,
@@ -156,7 +161,7 @@ class CodexAppServer {
     this.process.stdin.write(`${JSON.stringify(message)}\n`);
   }
 
-  async sendMessage({ cwd, text, threadId, chatId }) {
+  async sendMessage({ cwd, text, threadId, chatId, imagePaths = [] }) {
     await this.connect();
     if (threadId) {
       await this.request("thread/resume", { threadId, excludeTurns: true });
@@ -173,18 +178,52 @@ class CodexAppServer {
     }
     this.threadChats.set(threadId, chatId);
 
-    await this.request("turn/start", {
-      threadId,
-      input: [{ type: "text", text }],
-      cwd,
-      approvalPolicy: "on-request",
-      sandboxPolicy: {
-        type: "workspaceWrite",
-        writableRoots: [cwd],
-        networkAccess: false,
-      },
-    });
+    const input = [
+      ...(text ? [{ type: "text", text }] : []),
+      ...imagePaths.map((imagePath) => ({ type: "localImage", path: imagePath })),
+    ];
+    if (imagePaths.length) {
+      this.pendingImageFiles.set(threadId, [
+        ...(this.pendingImageFiles.get(threadId) ?? []),
+        ...imagePaths,
+      ]);
+    }
+    try {
+      await this.request("turn/start", {
+        threadId,
+        input,
+        cwd,
+        approvalPolicy: "on-request",
+        sandboxPolicy: {
+          type: "workspaceWrite",
+          writableRoots: [cwd],
+          networkAccess: false,
+        },
+      });
+    } catch (error) {
+      await this.removePendingImages(threadId, imagePaths);
+      throw error;
+    }
     return threadId;
+  }
+
+  async removePendingImages(threadId, imagePaths) {
+    const pending = this.pendingImageFiles.get(threadId) ?? [];
+    const remove = new Set(imagePaths);
+    const remaining = pending.filter((imagePath) => !remove.has(imagePath));
+    if (remaining.length) this.pendingImageFiles.set(threadId, remaining);
+    else this.pendingImageFiles.delete(threadId);
+    await Promise.all(
+      imagePaths.map((imagePath) => fs.rm(imagePath, { force: true }).catch(() => {})),
+    );
+  }
+
+  async cleanupThreadImages(threadId) {
+    const imagePaths = this.pendingImageFiles.get(threadId) ?? [];
+    this.pendingImageFiles.delete(threadId);
+    await Promise.all(
+      imagePaths.map((imagePath) => fs.rm(imagePath, { force: true }).catch(() => {})),
+    );
   }
 
   async resumeThreads(threads) {
@@ -400,6 +439,9 @@ class CodexAppServer {
   }
 
   stop() {
+    for (const threadId of this.pendingImageFiles.keys()) {
+      void this.cleanupThreadImages(threadId);
+    }
     this.reader?.close();
     this.process?.kill();
     this.reader = null;

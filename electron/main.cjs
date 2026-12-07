@@ -1,11 +1,21 @@
 const path = require("node:path");
 const fs = require("node:fs");
+const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { app, BrowserWindow, dialog, ipcMain, screen } = require("electron");
 const { CodexAppServer } = require("./codex.cjs");
 
 const APP_ROOT = path.resolve(__dirname, "..");
 const WINDOW_POSITION_FILE = "collapsed-window-position.json";
+const IMAGE_INPUT_TYPES = new Map([
+  ["image/png", "png"],
+  ["image/jpeg", "jpg"],
+  ["image/webp", "webp"],
+  ["image/gif", "gif"],
+]);
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024;
+const MAX_IMAGE_COUNT = 4;
 const WINDOW_SIZES = {
   expanded: { width: 900, height: 600 },
   collapsed: { width: 104, height: 92 },
@@ -79,6 +89,59 @@ function saveCollapsedWindowPosition(position) {
     fs.writeFileSync(positionPath, JSON.stringify(position), "utf8");
   } catch {
     // Keep dragging and collapsing usable if the OS settings folder is unavailable.
+  }
+}
+
+function saveImageInputs(images = []) {
+  if (!Array.isArray(images) || images.length > MAX_IMAGE_COUNT) {
+    throw new Error(`Attach up to ${MAX_IMAGE_COUNT} images per message.`);
+  }
+  const imageDirectory = path.join(app.getPath("userData"), "image-input");
+  fs.mkdirSync(imageDirectory, { recursive: true });
+  const savedPaths = [];
+  let totalBytes = 0;
+  try {
+    for (const image of images) {
+      if (
+        !image ||
+        !IMAGE_INPUT_TYPES.has(image.mimeType) ||
+        typeof image.dataUrl !== "string" ||
+        image.dataUrl.length > Math.ceil((MAX_IMAGE_BYTES * 4) / 3) + 64
+      ) {
+        throw new Error("Use PNG, JPEG, WebP, or GIF images up to 8 MB each.");
+      }
+      const match = image.dataUrl.match(
+        /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/]*={0,2})$/i,
+      );
+      if (!match || match[1].toLowerCase() !== image.mimeType) {
+        throw new Error("An attached image could not be read.");
+      }
+      const bytes = Buffer.from(match[2], "base64");
+      totalBytes += bytes.length;
+      if (bytes.length > MAX_IMAGE_BYTES || totalBytes > MAX_TOTAL_IMAGE_BYTES) {
+        throw new Error("Keep each image under 8 MB and all images under 20 MB.");
+      }
+      const imagePath = path.join(
+        imageDirectory,
+        `${crypto.randomUUID()}.${IMAGE_INPUT_TYPES.get(image.mimeType)}`,
+      );
+      fs.writeFileSync(imagePath, bytes, { flag: "wx" });
+      savedPaths.push(imagePath);
+    }
+    return savedPaths;
+  } catch (error) {
+    for (const imagePath of savedPaths) fs.rmSync(imagePath, { force: true });
+    throw error;
+  }
+}
+
+function removeImageInputs(imagePaths = []) {
+  for (const imagePath of imagePaths) {
+    try {
+      fs.rmSync(imagePath, { force: true });
+    } catch {
+      // Temporary image cleanup is best effort.
+    }
   }
 }
 
@@ -260,25 +323,32 @@ ipcMain.handle("codex:send-message", async (event, request) => {
     !request ||
     typeof request.cwd !== "string" ||
     typeof request.text !== "string" ||
-    !request.text.trim() ||
     typeof request.chatId !== "string" ||
     (request.threadId !== undefined && typeof request.threadId !== "string")
   ) {
     return { error: "Choose a project folder and enter a message." };
   }
 
+  if (!request.text.trim() && !(Array.isArray(request.images) && request.images.length)) {
+    return { error: "Enter a message or attach an image." };
+  }
+
+  let imagePaths = [];
   try {
     if (!fs.statSync(request.cwd).isDirectory()) {
       return { error: "The selected project folder is no longer available." };
     }
+    imagePaths = saveImageInputs(request.images ?? []);
     const threadId = await codexServer.sendMessage({
       cwd: request.cwd,
       text: request.text.trim(),
       threadId: request.threadId,
       chatId: request.chatId,
+      imagePaths,
     });
     return { threadId };
   } catch (error) {
+    removeImageInputs(imagePaths);
     return { error: error.message ?? "Could not connect to Codex." };
   }
 });
