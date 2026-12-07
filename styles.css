@@ -153,9 +153,11 @@ button {
 }
 .chat-sidebar {
   position: relative;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   overflow: hidden;
-  padding: 16px 12px 70px;
+  padding: 16px 12px 12px;
   border-right: 1px solid rgba(218, 163, 207, 0.42);
   background: linear-gradient(180deg, rgba(31, 18, 45, 0.98), rgba(37, 21, 53, 0.92));
 }
@@ -166,24 +168,48 @@ button {
   align-items: center;
   justify-content: space-between;
   margin: 0 3px 12px;
+  flex: none;
+}
+.projects-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .projects-heading h1 {
   margin: 0;
   color: #f1d9a8;
+  line-height: 1.1;
   font:
     600 17px Georgia,
     "Times New Roman",
     serif;
 }
 .projects-heading button {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  flex: none;
+  place-items: center;
+  padding: 0;
   border: 1px solid rgba(237, 193, 117, 0.42);
   border-radius: 7px;
   color: #f1d9a8;
   background: rgba(39, 22, 55, 0.7);
   font-size: 17px;
+  line-height: 1;
   cursor: pointer;
+}
+.project-visibility-button svg {
+  display: block;
+  width: 8px;
+  height: 16px;
+  fill: currentColor;
+}
+.project-add-button svg {
+  display: block;
+  width: 17px;
+  height: 22px;
+  fill: currentColor;
 }
 .projects-heading button:hover {
   background: #56376e;
@@ -191,12 +217,14 @@ button {
 .project-list {
   position: relative;
   z-index: 2;
-  height: calc(100% - 40px);
+  flex: 1;
+  min-height: 0;
+  height: auto;
   display: flex;
   flex-direction: column;
   gap: 3px;
   overflow-y: auto;
-  padding-bottom: 120px;
+  padding-bottom: 8px;
   scrollbar-color: #745582 transparent;
   scrollbar-width: thin;
 }
@@ -397,6 +425,9 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.project-chat .chat-row-copy strong {
+  font-size: 12px;
+}
 .chat-state {
   display: inline-flex;
   align-items: center;
@@ -422,7 +453,7 @@ button {
 }
 .sidebar-flourish {
   position: absolute;
-  bottom: 188px;
+  bottom: 20px;
   left: -66px;
   width: 210px;
   height: 118px;
@@ -441,10 +472,10 @@ button {
 .sidebar-character {
   position: absolute;
   z-index: 1;
-  bottom: 13px;
+  bottom: 4px;
   left: 7px;
-  width: min(64%, 285px);
-  max-height: 43%;
+  width: min(52%, 150px);
+  height: 112px;
   object-fit: contain;
   object-position: left bottom;
   filter: drop-shadow(0 8px 15px rgba(9, 5, 19, 0.55));
@@ -455,7 +486,7 @@ button {
   position: absolute;
   z-index: 4;
   right: 15px;
-  bottom: 14px;
+  bottom: 7px;
   width: 40px;
   height: 40px;
   display: grid;
@@ -466,6 +497,13 @@ button {
   background: rgba(39, 22, 55, 0.9);
   font-size: 19px;
   cursor: pointer;
+}
+.sidebar-footer {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  height: 116px;
+  margin-top: 4px;
 }
 .settings-link:hover {
   background: #56376e;
@@ -767,6 +805,97 @@ button {
 .project-dialog-actions button:first-child {
   color: #e8d9f1;
   background: rgba(52, 33, 72, 0.9);
+}
+.project-visibility-modal {
+  width: min(460px, 100%);
+}
+.project-visibility-list {
+  display: flex;
+  max-height: min(48vh, 370px);
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  margin-top: 17px;
+  padding-right: 5px;
+  scrollbar-color: #876497 transparent;
+  scrollbar-width: thin;
+}
+.project-visibility-row {
+  min-height: 49px;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid rgba(215, 175, 232, 0.28);
+  border-radius: 11px;
+  color: #f4eafb;
+  background: rgba(66, 40, 83, 0.44);
+  cursor: pointer;
+}
+.project-visibility-row:hover {
+  border-color: rgba(216, 145, 238, 0.72);
+  background: rgba(102, 58, 125, 0.58);
+}
+.project-visibility-row input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #d891ee;
+}
+.project-visibility-name {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-visibility-count {
+  color: #c8b5d4;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.project-visibility-empty {
+  padding: 16px;
+  color: #c8b5d4;
+  text-align: center;
+}
+.project-visibility-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 13px;
+  border-top: 1px solid rgba(226, 184, 112, 0.24);
+  color: #c8b5d4;
+  font-size: 11px;
+}
+.project-visibility-footer button {
+  padding: 9px 18px;
+  border: 1px solid rgba(237, 203, 143, 0.68);
+  border-radius: 8px;
+  color: #392148;
+  background: #edd49e;
+  font-weight: 700;
+  cursor: pointer;
+}
+.empty-project-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 9px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.empty-project-list button {
+  align-self: flex-start;
+  padding: 6px 9px;
+  border: 1px solid rgba(237, 193, 117, 0.42);
+  border-radius: 7px;
+  color: #f1d9a8;
+  background: rgba(39, 22, 55, 0.7);
+  cursor: pointer;
 }
 .modal-eyebrow {
   color: #ddb970;

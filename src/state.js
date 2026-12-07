@@ -22,6 +22,7 @@ export function createInitialState() {
     activeCharacterId: "ei",
     settingsOpen: false,
     projectDialogOpen: false,
+    projectVisibilityOpen: false,
     characters: [...characterPresets],
     projects: [],
   };

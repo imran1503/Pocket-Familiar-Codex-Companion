@@ -43,6 +43,7 @@ function restoreState() {
         return {
           ...project,
           expanded: Boolean(project.expanded),
+          visible: project.visible !== false,
           chats: chats.filter(
             (chat) =>
               chat &&
@@ -64,6 +65,7 @@ function restoreState() {
       ...saved,
       expanded: true,
       settingsOpen: false,
+      projectVisibilityOpen: false,
       projects,
       activeChatId: chats.some((chat) => chat.id === saved.activeChatId)
         ? saved.activeChatId
@@ -143,7 +145,7 @@ function renderProject(project) {
 }
 
 function renderChatRow(item) {
-  return `<button class="chat-row project-chat ${item.id === state.activeChatId ? "is-active" : ""}" data-chat="${escapeHtml(item.id)}">
+  return `<button class="chat-row project-chat ${item.id === state.activeChatId ? "is-active" : ""}" data-chat="${escapeHtml(item.id)}" title="${escapeHtml(item.title)}" aria-label="${escapeHtml(item.title)}, ${escapeHtml(statusLabel(item.status))}">
     <span class="chat-status-dot status-${escapeHtml(item.status)}"></span>
     <span class="chat-type-icon" aria-hidden="true">${escapeHtml(item.icon ?? "◇")}</span>
     <span class="chat-row-copy"><strong>${escapeHtml(item.title)}</strong></span>
@@ -153,6 +155,8 @@ function renderChatRow(item) {
 
 function render() {
   const projectListScrollTop = document.querySelector(".project-list")?.scrollTop ?? null;
+  const visibilityListScrollTop =
+    document.querySelector(".project-visibility-list")?.scrollTop ?? null;
   if (!state.expanded) {
     app.innerHTML = `<section class="collapsed-wrap">
       <button class="collapsed-pet familiar-status--${familiarStatus(state)}" data-action="expand" aria-label="Open Pocket Familiar, ${unreadCount(state)} chats need attention">
@@ -184,13 +188,22 @@ function render() {
     </header>
     <div class="app-layout">
       <aside class="chat-sidebar">
-        <div class="projects-heading"><h1>Projects</h1><button data-action="add-project" aria-label="Create project" title="Create project">＋</button></div>
+        <div class="projects-heading"><h1>Projects</h1><div class="projects-actions"><button class="project-visibility-button" data-action="open-project-visibility" aria-label="Choose visible projects" title="Choose visible projects"><svg viewBox="0 0 384 512" aria-hidden="true"><path d="M192 32c-35.3 0-64 28.7-64 64s28.7 64 64 64 64-28.7 64-64-28.7-64-64-64zm0 160c-35.3 0-64 28.7-64 64s28.7 64 64 64 64-28.7 64-64-28.7-64-64-64zm0 160c-35.3 0-64 28.7-64 64s28.7 64 64 64 64-28.7 64-64-28.7-64-64-64z" /></svg></button><button class="project-add-button" data-action="add-project" aria-label="Create project" title="Create project"><svg viewBox="0 0 384 512" aria-hidden="true"><path d="M64 64C28.7 64 0 92.7 0 128v256c0 35.3 28.7 64 64 64h256c35.3 0 64-28.7 64-64V128c0-35.3-28.7-64-64-64H64zm128 96c13.3 0 24 10.7 24 24v48h48c13.3 0 24 10.7 24 24s-10.7 24-24 24h-48v48c0 13.3-10.7 24-24 24s-24-10.7-24-24v-48H120c-13.3 0-24-10.7-24-24s10.7-24 24-24h48v-48c0-13.3 10.7-24 24-24z" /></svg></button></div></div>
         <nav class="project-list" aria-label="Projects">
-          ${state.projects.length ? state.projects.map(renderProject).join("") : `<p class="empty-project-list">${isSyncingCodex ? "Loading your Codex chats…" : "No projects or Codex chats found yet."}</p>`}
+          ${
+            state.projects.some((project) => project.visible !== false)
+              ? state.projects
+                  .filter((project) => project.visible !== false)
+                  .map(renderProject)
+                  .join("")
+              : `<div class="empty-project-list">${state.projects.length ? "No visible projects." : isSyncingCodex ? "Loading your Codex chats…" : "No projects or Codex chats found yet."}<button data-action="open-project-visibility">Choose projects</button></div>`
+          }
         </nav>
-        <div class="sidebar-flourish" aria-hidden="true">◌</div>
-        ${renderCharacter(character, `sidebar-character familiar-status--${familiarStatus(state)}`)}
-        <button class="settings-link" data-action="settings" aria-label="Character settings" title="Character settings">⚙</button>
+        <div class="sidebar-footer">
+          <div class="sidebar-flourish" aria-hidden="true">◌</div>
+          ${renderCharacter(character, `sidebar-character familiar-status--${familiarStatus(state)}`)}
+          <button class="settings-link" data-action="settings" aria-label="Character settings" title="Character settings">⚙</button>
+        </div>
       </aside>
       <main class="conversation">
         <section class="messages" id="messages" aria-label="Conversation">
@@ -207,6 +220,7 @@ function render() {
       </main>
     </div>
     ${state.projectDialogOpen ? renderNewProjectDialog() : ""}
+    ${state.projectVisibilityOpen ? renderProjectVisibilityDialog() : ""}
     ${state.settingsOpen ? renderSettings() : ""}
   </section>`;
 
@@ -214,6 +228,10 @@ function render() {
   messages.scrollTop = messages.scrollHeight;
   if (projectListScrollTop !== null) {
     document.querySelector(".project-list").scrollTop = projectListScrollTop;
+  }
+  if (visibilityListScrollTop !== null) {
+    document.querySelector(".project-visibility-list").scrollTop =
+      visibilityListScrollTop;
   }
 }
 
@@ -293,6 +311,34 @@ function renderNewProjectDialog() {
   </div>`;
 }
 
+function renderProjectVisibilityDialog() {
+  const projects = state.projects;
+  return `<div class="modal-scrim" data-action="close-project-visibility">
+    <section class="settings-modal project-visibility-modal" role="dialog" aria-modal="true" aria-labelledby="project-visibility-title" data-modal>
+      <button class="modal-close" data-action="close-project-visibility" aria-label="Close">×</button>
+      <div class="modal-eyebrow">SIDEBAR</div>
+      <h2 id="project-visibility-title">Choose visible projects</h2>
+      <p class="settings-intro">Hidden projects keep their chats and history. You can show them again here.</p>
+      <div class="project-visibility-list" role="group" aria-label="Visible projects">
+        ${
+          projects.length
+            ? projects
+                .map(
+                  (project) => `<label class="project-visibility-row">
+          <input type="checkbox" data-project-visible="${escapeHtml(project.id)}" ${project.visible !== false ? "checked" : ""} />
+          <span class="project-visibility-name">${escapeHtml(project.name)}</span>
+          <span class="project-visibility-count">${(project.chats ?? []).length} ${(project.chats ?? []).length === 1 ? "chat" : "chats"}</span>
+        </label>`,
+                )
+                .join("")
+            : `<p class="project-visibility-empty">No projects yet.</p>`
+        }
+      </div>
+      <div class="project-visibility-footer"><span>Changes are saved automatically.</span><button data-action="close-project-visibility">Done</button></div>
+    </section>
+  </div>`;
+}
+
 function clockTime() {
   return new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit" }).format(
     new Date(),
@@ -368,6 +414,16 @@ app.addEventListener("click", async (event) => {
   if (action === "add-project") {
     updateState({ ...state, projectDialogOpen: true });
   }
+  if (action === "open-project-visibility") {
+    updateState({ ...state, projectVisibilityOpen: true });
+  }
+  if (action === "close-project-visibility") {
+    const closeControlModal = event.target
+      .closest('[data-action="close-project-visibility"]')
+      ?.closest("[data-modal]");
+    if (event.target.closest("[data-modal]") && !closeControlModal) return;
+    updateState({ ...state, projectVisibilityOpen: false });
+  }
   if (action === "close-project-dialog") {
     const modalCloseButton = event.target
       .closest('[data-action="close-project-dialog"]')
@@ -383,6 +439,23 @@ app.addEventListener("click", async (event) => {
     const name = window.prompt("Name your familiar");
     if (name) updateState({ ...addCharacter(state, name), settingsOpen: true });
   }
+});
+
+app.addEventListener("change", (event) => {
+  const visibilityInput = event.target.closest("[data-project-visible]");
+  if (!visibilityInput) return;
+  const projectId = visibilityInput.dataset.projectVisible;
+  updateState({
+    ...state,
+    projects: state.projects.map((project) =>
+      project.id === projectId
+        ? { ...project, visible: visibilityInput.checked }
+        : project,
+    ),
+  });
+  [...document.querySelectorAll("[data-project-visible]")]
+    .find((input) => input.dataset.projectVisible === projectId)
+    ?.focus();
 });
 
 app.addEventListener("submit", async (event) => {
