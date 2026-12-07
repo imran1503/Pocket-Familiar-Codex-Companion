@@ -243,7 +243,7 @@ function render() {
         ${connectionNotice ? `<div class="connection-notice" role="status"><span>${escapeHtml(connectionNotice)}</span>${connectionActionProjectId ? `<button data-new-chat-after-error="${escapeHtml(connectionActionProjectId)}">New companion chat</button>` : ""}</div>` : ""}
         ${pendingApproval ? renderApproval(pendingApproval) : ""}
         <form class="composer" id="composer">
-          ${pendingImageAttachments.length ? `<div class="composer-attachments" aria-label="Attached images">${pendingImageAttachments.map((image) => `<div class="composer-attachment"><img src="${escapeHtml(image.previewUrl)}" alt="${escapeHtml(image.name)}" title="${escapeHtml(image.name)}" /><button type="button" data-remove-image="${escapeHtml(image.id)}" aria-label="Remove ${escapeHtml(image.name)}">×</button></div>`).join("")}</div>` : ""}
+          ${pendingImageAttachments.length ? `<div class="composer-attachments" aria-label="Attached images">${pendingImageAttachments.map((image) => `<div class="composer-attachment"><img src="${escapeHtml(image.dataUrl)}" alt="${escapeHtml(image.name)}" title="${escapeHtml(image.name)}" /><button type="button" data-remove-image="${escapeHtml(image.id)}" aria-label="Remove ${escapeHtml(image.name)}">×</button></div>`).join("")}</div>` : ""}
           <div class="composer-controls">
             <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
             <button class="image-attach-button" type="button" data-action="attach-image" aria-label="Attach images" title="Attach images"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
@@ -386,7 +386,7 @@ function clockTime() {
   );
 }
 
-function addImageFiles(files) {
+async function addImageFiles(files) {
   let totalBytes = pendingImageAttachments.reduce(
     (total, image) => total + image.file.size,
     0,
@@ -405,13 +405,20 @@ function addImageFiles(files) {
       notice = "Keep each image under 8 MB and all images under 20 MB.";
       continue;
     }
+    let dataUrl;
+    try {
+      dataUrl = await readImageAsDataUrl(file);
+    } catch (error) {
+      notice = error.message || "Could not read the attached image.";
+      continue;
+    }
     totalBytes += file.size;
     pendingImageAttachments.push({
       id: `image-${crypto.randomUUID()}`,
       file,
       name: file.name || "Pasted image",
       mimeType: file.type,
-      previewUrl: URL.createObjectURL(file),
+      dataUrl,
     });
   }
   if (notice) connectionNotice = notice;
@@ -433,7 +440,6 @@ function readImageAsDataUrl(file) {
 }
 
 function clearPendingImageAttachments() {
-  for (const image of pendingImageAttachments) URL.revokeObjectURL(image.previewUrl);
   pendingImageAttachments = [];
 }
 
@@ -532,7 +538,6 @@ app.addEventListener("click", async (event) => {
     const image = pendingImageAttachments.find(
       (item) => item.id === removeImageTarget.dataset.removeImage,
     );
-    if (image) URL.revokeObjectURL(image.previewUrl);
     pendingImageAttachments = pendingImageAttachments.filter(
       (item) => item.id !== removeImageTarget.dataset.removeImage,
     );
@@ -640,7 +645,7 @@ app.addEventListener("change", (event) => {
   if (imageInput) {
     const files = [...(imageInput.files ?? [])];
     imageInput.value = "";
-    if (files.length) addImageFiles(files);
+    if (files.length) void addImageFiles(files);
     return;
   }
   const visibilityInput = event.target.closest("[data-project-visible]");
@@ -667,7 +672,7 @@ app.addEventListener("paste", (event) => {
     .filter(Boolean);
   if (!imageFiles.length) return;
   event.preventDefault();
-  addImageFiles(imageFiles);
+  void addImageFiles(imageFiles);
 });
 
 app.addEventListener("keydown", (event) => {
@@ -702,10 +707,10 @@ app.addEventListener("submit", async (event) => {
   let imageInputs;
   try {
     imageInputs = await Promise.all(
-      pendingImageAttachments.map(async (image) => ({
+      pendingImageAttachments.map((image) => ({
         name: image.name,
         mimeType: image.mimeType,
-        dataUrl: await readImageAsDataUrl(image.file),
+        dataUrl: image.dataUrl,
       })),
     );
   } catch (error) {
