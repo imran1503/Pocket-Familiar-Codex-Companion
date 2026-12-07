@@ -670,6 +670,21 @@ app.addEventListener("paste", (event) => {
   addImageFiles(imageFiles);
 });
 
+app.addEventListener("keydown", (event) => {
+  const prompt = event.target.closest('#composer [name="prompt"]');
+  if (
+    !prompt ||
+    event.key !== "Enter" ||
+    event.shiftKey ||
+    event.isComposing ||
+    event.keyCode === 229
+  ) {
+    return;
+  }
+  event.preventDefault();
+  prompt.form?.requestSubmit();
+});
+
 app.addEventListener("submit", async (event) => {
   if (event.target.id === "new-project-form") {
     event.preventDefault();
