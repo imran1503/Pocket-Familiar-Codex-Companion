@@ -2,7 +2,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
-const { app, BrowserWindow, dialog, ipcMain, screen } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, screen, shell } = require("electron");
 const { CodexAppServer } = require("./codex.cjs");
 
 const APP_ROOT = path.resolve(__dirname, "..");
@@ -16,6 +16,10 @@ const IMAGE_INPUT_TYPES = new Map([
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_IMAGE_COUNT = 4;
+const MAX_PET_SPRITESHEET_BYTES = 20 * 1024 * 1024;
+const PET_CATALOG_URL = "https://raw.githubusercontent.com/legeling/awesome-codex-pet/main/pets.json";
+const PET_INSTALL_MANIFEST_URL = "https://raw.githubusercontent.com/legeling/awesome-codex-pet/main/install-manifest.json";
+const PET_REPOSITORY_RAW_URL = "https://raw.githubusercontent.com/legeling/awesome-codex-pet/main/pets";
 const WINDOW_SIZES = {
   expanded: { width: 900, height: 600 },
   collapsed: { width: 104, height: 92 },
@@ -310,6 +314,163 @@ ipcMain.handle("companion:choose-project-folder", async (event) => {
     properties: ["openDirectory", "createDirectory"],
   });
   return result.canceled ? null : (result.filePaths[0] ?? null);
+});
+
+async function fetchPetData(url, maxBytes) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(25000) });
+  if (!response.ok) throw new Error(`Pet library request failed (${response.status}).`);
+  const length = Number(response.headers.get("content-length"));
+  if (Number.isFinite(length) && length > maxBytes) throw new Error("A pet file is larger than allowed.");
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length > maxBytes) throw new Error("A pet file is larger than allowed.");
+  return bytes;
+}
+
+async function loadPetCatalog() {
+  const [catalogBytes, installManifestBytes] = await Promise.all([
+    fetchPetData(PET_CATALOG_URL, 5 * 1024 * 1024),
+    fetchPetData(PET_INSTALL_MANIFEST_URL, 5 * 1024 * 1024),
+  ]);
+  const catalog = JSON.parse(catalogBytes.toString("utf8"));
+  const installManifest = JSON.parse(installManifestBytes.toString("utf8"));
+  if (!Array.isArray(catalog) || !installManifest?.pets) throw new Error("The pet library returned an invalid catalog.");
+
+  return catalog
+    .filter((pet) =>
+      pet &&
+      typeof pet.slug === "string" &&
+      /^[a-z0-9][a-z0-9-]{1,79}$/i.test(pet.slug) &&
+      installManifest.pets[pet.slug],
+    )
+    .map((pet) => ({
+      id: pet.slug,
+      name: typeof pet.name === "string" ? pet.name.slice(0, 60) : pet.slug,
+      author: typeof pet.author === "string" ? pet.author.slice(0, 80) : "Unknown author",
+      authorUrl: typeof pet.author_url === "string" && pet.author_url.startsWith("https://") ? pet.author_url : "",
+      license: typeof pet.license === "string" ? pet.license.slice(0, 240) : "License details unavailable",
+      category: typeof pet.primary_category === "string" ? pet.primary_category.slice(0, 60) : "Other",
+      description: typeof pet.description === "string" ? pet.description.slice(0, 300) : "",
+      spriteVersion: installManifest.pets[pet.slug].spriteVersionNumber === 2 ? 2 : 1,
+      previewUrl: `https://codexpet.top/assets/previews/${encodeURIComponent(pet.slug)}/webp/idle.webp`,
+      source: `https://codexpet.top/pets/${encodeURIComponent(pet.slug)}`,
+      install: installManifest.pets[pet.slug],
+    }))
+    .sort((first, second) => first.name.localeCompare(second.name));
+}
+
+async function listPetCatalog() {
+  const catalog = await loadPetCatalog();
+  return catalog.map(({ install, ...pet }) => pet);
+}
+
+async function installPetFromCatalog(petId) {
+  if (typeof petId !== "string" || !/^[a-z0-9][a-z0-9-]{1,79}$/i.test(petId)) {
+    throw new Error("Choose a pet from the catalog.");
+  }
+  const catalog = await loadPetCatalog();
+  const pet = catalog.find((item) => item.id === petId);
+  if (!pet) throw new Error("That pet is no longer in the online catalog.");
+  const encodedId = encodeURIComponent(pet.id);
+  const petBaseUrl = `${PET_REPOSITORY_RAW_URL}/${encodedId}`;
+  const [petJsonBytes, spriteBytes] = await Promise.all([
+    fetchPetData(`${petBaseUrl}/pet.json`, 64 * 1024),
+    fetchPetData(`${petBaseUrl}/spritesheet.webp`, MAX_PET_SPRITESHEET_BYTES),
+  ]);
+  const sha256 = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
+  if (
+    sha256(petJsonBytes) !== pet.install.petJsonSha256 ||
+    sha256(spriteBytes) !== pet.install.spritesheetSha256 ||
+    petJsonBytes.length !== pet.install.petJsonBytes ||
+    spriteBytes.length !== pet.install.spritesheetBytes
+  ) throw new Error("The downloaded pet did not match the publisher’s integrity manifest.");
+  if (spriteBytes.toString("ascii", 0, 4) !== "RIFF" || spriteBytes.toString("ascii", 8, 12) !== "WEBP") {
+    throw new Error("The downloaded spritesheet is not a valid WebP image.");
+  }
+  const petManifest = JSON.parse(petJsonBytes.toString("utf8"));
+  if (petManifest.id !== pet.id || petManifest.spritesheetPath !== "spritesheet.webp") {
+    throw new Error("The downloaded pet metadata does not match its catalog entry.");
+  }
+
+  const petsDirectory = path.join(app.getPath("userData"), "pets");
+  const petDirectory = path.join(petsDirectory, pet.id);
+  const targetPath = path.join(petDirectory, "spritesheet.webp");
+  if (!fs.existsSync(targetPath)) {
+    fs.mkdirSync(petsDirectory, { recursive: true });
+    const stagingDirectory = fs.mkdtempSync(path.join(petsDirectory, ".pet-install-"));
+    try {
+      fs.writeFileSync(path.join(stagingDirectory, "pet.json"), petJsonBytes, { flag: "wx" });
+      fs.writeFileSync(path.join(stagingDirectory, "spritesheet.webp"), spriteBytes, { flag: "wx" });
+      fs.renameSync(stagingDirectory, petDirectory);
+    } catch (error) {
+      fs.rmSync(stagingDirectory, { recursive: true, force: true });
+      throw error;
+    }
+  }
+  return {
+    id: pet.id,
+    name: pet.name,
+    description: pet.description,
+    creator: pet.author,
+    authorUrl: pet.authorUrl,
+    source: pet.source,
+    license: pet.license,
+    category: pet.category,
+    asset: pathToFileURL(targetPath).href,
+    spriteId: "imported",
+    spriteRows: pet.spriteVersion === 2 ? 11 : 9,
+  };
+}
+
+ipcMain.handle("companion:list-pet-catalog", async (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return { error: "This window cannot browse the pet catalog." };
+  try {
+    return { pets: await listPetCatalog() };
+  } catch (error) {
+    return { error: error.message ?? "Could not connect to the pet catalog." };
+  }
+});
+
+ipcMain.handle("companion:install-pet", async (event, petId) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) {
+    return { error: "This window cannot install pet models." };
+  }
+  try {
+    return await installPetFromCatalog(petId);
+  } catch (error) {
+    return { error: error.message ?? "Could not install that pet." };
+  }
+});
+
+ipcMain.handle("companion:open-project-folder", async (event, folderPath) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) {
+    return "This window cannot open project folders.";
+  }
+  if (typeof folderPath !== "string" || !path.isAbsolute(folderPath)) {
+    return "The project folder path is invalid.";
+  }
+  try {
+    if (!fs.statSync(folderPath).isDirectory()) return "The project path is not a folder.";
+  } catch {
+    return "The project folder is no longer available.";
+  }
+  return shell.openPath(folderPath);
+});
+
+ipcMain.handle("companion:open-external", async (event, url) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents || typeof url !== "string") {
+    return false;
+  }
+  try {
+    const parsed = new URL(url);
+    if (
+      parsed.protocol !== "https:" ||
+      !["codexpet.top", "github.com", "codex-pets.net", "codexpets.net"].includes(parsed.hostname)
+    ) return false;
+    await shell.openExternal(parsed.href);
+    return true;
+  } catch {
+    return false;
+  }
 });
 
 ipcMain.handle("companion:get-workspace-root", (event) => {

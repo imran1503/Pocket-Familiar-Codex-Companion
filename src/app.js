@@ -6,6 +6,7 @@ import {
   addMessage,
   addProject,
   clearChatMessages,
+  characterPresets,
   createInitialState,
   familiarStatus,
   markMessageNotSent,
@@ -32,6 +33,14 @@ let pendingApproval = null;
 let isSyncingCodex = true;
 let collapsedPetDrag = null;
 let pendingImageAttachments = [];
+let characterDialogOpen = false;
+let petCatalogOpen = false;
+let petCatalog = [];
+let petCatalogQuery = "";
+let petCatalogVisibleCount = 36;
+let petCatalogMessage = "";
+let composerMenuOpen = false;
+let creditsOpen = false;
 
 function restoreState() {
   const initial = createInitialState();
@@ -67,6 +76,18 @@ function restoreState() {
       );
 
     const chats = projects.flatMap((project) => project.chats);
+    const savedCharacters = Array.isArray(saved.characters)
+      ? saved.characters.filter((character) => character && typeof character.id === "string")
+      : initial.characters;
+    const characters = [
+      ...initial.characters.map((preset) => {
+        const savedPreset = savedCharacters.find((character) => character.id === preset.id);
+        return savedPreset ? { ...savedPreset, ...preset } : preset;
+      }),
+      ...savedCharacters.filter(
+        (character) => !initial.characters.some((preset) => preset.id === character.id),
+      ),
+    ];
 
     return {
       ...initial,
@@ -78,7 +99,7 @@ function restoreState() {
       activeChatId: chats.some((chat) => chat.id === saved.activeChatId)
         ? saved.activeChatId
         : (chats[0]?.id ?? null),
-      characters: Array.isArray(saved.characters) ? saved.characters : initial.characters,
+      characters,
     };
   } catch {
     return initial;
@@ -132,16 +153,29 @@ const escapeHtml = (value) =>
 const currentCharacter = () =>
   state.characters.find((character) => character.id === state.activeCharacterId) ??
   state.characters[0];
+const familiarSpriteClasses = {
+  codex: "codex",
+  raiden: "raiden",
+  navia: "navia",
+};
 
 const statusLabel = (status) =>
   ({ "needs-input": "Needs input", ready: "Ready", running: "Running" })[status] ??
   "Ready";
 
 function renderCharacter(character, className = "") {
+  const spriteClass = familiarSpriteClasses[character.spriteId];
+  if (spriteClass) {
+    return `<span class="familiar-art familiar-sprite familiar-sprite--${spriteClass} ${className}" role="img" aria-label="${escapeHtml(character.name)}"></span>`;
+  }
+  if (character.spriteId === "imported" && character.asset) {
+    const rows = Math.min(16, Math.max(6, Number(character.spriteRows) || 9));
+    return `<span class="familiar-art familiar-sprite familiar-sprite-imported ${className}" data-pet-asset="${escapeHtml(character.asset)}" data-pet-rows="${rows}" role="img" aria-label="${escapeHtml(character.name)}"></span>`;
+  }
   if (character.asset) {
     return `<img class="familiar-art ${className}" src="${escapeHtml(character.asset)}" alt="${escapeHtml(character.name)}" draggable="false" />`;
   }
-  return `<span class="familiar-fallback ${className}" aria-label="${escapeHtml(character.name)}">${escapeHtml(character.icon)}</span>`;
+  return `<span class="familiar-fallback familiar-fallback--${escapeHtml(character.color ?? "plum-gold")} ${className}" aria-label="${escapeHtml(character.name)}">${escapeHtml(character.icon)}</span>`;
 }
 
 function renderProject(project) {
@@ -185,13 +219,12 @@ function render() {
   if (!state.expanded) {
     app.innerHTML = `<section class="collapsed-wrap">
       <button class="collapsed-pet familiar-status--${status}" data-action="expand" aria-label="Open Pocket Familiar. ${statusLabel(status)} across projects. ${unreadCount(state)} chats need attention." title="${statusLabel(status)} across projects · Drag to move · Click to open">
-        ${status !== "ready" ? `<span class="pet-status-label pet-status-label--${status}">${statusLabel(status)}</span>` : ""}
-        <span class="pet-sparkle pet-sparkle--one" aria-hidden="true">✦</span>
-        <span class="pet-sparkle pet-sparkle--two" aria-hidden="true">✧</span>
+        <span class="pet-status-indicator pet-status-indicator--${status}" aria-hidden="true">${status === "ready" ? "✓" : status === "running" ? "•" : "!"}</span>
         <span class="pet-stage">${renderCharacter(currentCharacter(), "collapsed-art")}</span>
         ${unreadCount(state) ? `<span class="unread-badge">${unreadCount(state)}</span>` : ""}
       </button>
     </section>`;
+    applyImportedPetStyles();
     return;
   }
 
@@ -202,10 +235,7 @@ function render() {
   );
   app.innerHTML = `<section class="window-shell">
     <header class="ornament-bar">
-      <span class="torii-mark" aria-hidden="true">⛩</span>
-      <span class="blossom blossom-left" aria-hidden="true">✿　❀</span>
-      <span class="raiden-crest" aria-hidden="true">雷</span>
-      <span class="blossom blossom-right" aria-hidden="true">❀　✿</span>
+      <div class="toolbar-project" title="${escapeHtml(project?.name ?? "Pocket Familiar")}">${escapeHtml(project?.name ?? "Pocket Familiar")}</div>
       <div class="window-controls">
         <button data-action="collapse" aria-label="Collapse to familiar" title="Collapse to familiar">−</button>
         <button data-action="maximize" aria-label="Maximize window" title="Maximize window">□</button>
@@ -226,10 +256,9 @@ function render() {
           }
         </nav>
         <div class="sidebar-footer">
-          <div class="sidebar-flourish" aria-hidden="true">◌</div>
-          ${renderCharacter(character, `sidebar-character familiar-status--${status}`)}
-          <div class="familiar-status-label familiar-status-label--${status}" role="status" aria-live="polite">
-            <span class="familiar-status-dot" aria-hidden="true"></span>${statusLabel(status)}
+          <div class="sidebar-pet-wrap">
+            ${renderCharacter(character, `sidebar-character familiar-status--${status}`)}
+            <span class="pet-status-indicator pet-status-indicator--${status}" role="status" aria-live="polite" aria-label="${statusLabel(status)}" title="${statusLabel(status)}">${status === "ready" ? "✓" : status === "running" ? "•" : "!"}</span>
           </div>
           <button class="settings-link" data-action="settings" aria-label="Character settings" title="Character settings">⚙</button>
         </div>
@@ -246,7 +275,13 @@ function render() {
           ${pendingImageAttachments.length ? `<div class="composer-attachments" aria-label="Attached images">${pendingImageAttachments.map((image) => `<div class="composer-attachment"><img src="${escapeHtml(image.dataUrl)}" alt="${escapeHtml(image.name)}" title="${escapeHtml(image.name)}" /><button type="button" data-remove-image="${escapeHtml(image.id)}" aria-label="Remove ${escapeHtml(image.name)}">×</button></div>`).join("")}</div>` : ""}
           <div class="composer-controls">
             <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
-            <button class="image-attach-button" type="button" data-action="attach-image" aria-label="Attach images" title="Attach images"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
+            <div class="composer-add-wrap">
+              <button class="composer-add-button" type="button" data-action="toggle-composer-menu" aria-label="Add files or open project folder" aria-expanded="${composerMenuOpen}" title="Add files or open project folder"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5v13M3.5 10h13" /></svg></button>
+              ${composerMenuOpen ? `<div class="composer-menu" role="menu">
+                <button type="button" role="menuitem" data-action="attach-image">Attach images</button>
+                <button type="button" role="menuitem" data-action="project-files" data-project-files="${escapeHtml(project?.id ?? "")}" ${project ? "" : "disabled"}>${project?.cwd ? "Open project folder" : "Choose project folder"}</button>
+              </div>` : ""}
+            </div>
             <textarea name="prompt" rows="1" placeholder="Message Codex…" aria-label="Message Codex"></textarea>
             <button class="send-button" type="submit" aria-label="Send message to Codex" ${project ? "" : "disabled"}>➤</button>
           </div>
@@ -256,8 +291,12 @@ function render() {
     ${state.projectDialogOpen ? renderNewProjectDialog() : ""}
     ${state.projectVisibilityOpen ? renderProjectVisibilityDialog() : ""}
     ${state.settingsOpen ? renderSettings() : ""}
+    ${petCatalogOpen ? renderPetCatalogDialog() : ""}
+    ${characterDialogOpen ? renderCharacterDialog() : ""}
+    ${creditsOpen ? renderArtworkCredits() : ""}
   </section>`;
 
+  applyImportedPetStyles();
   const messages = document.querySelector("#messages");
   messages.scrollTop = messages.scrollHeight;
   if (projectListScrollTop !== null) {
@@ -266,6 +305,16 @@ function render() {
   if (visibilityListScrollTop !== null) {
     document.querySelector(".project-visibility-list").scrollTop =
       visibilityListScrollTop;
+  }
+}
+
+function applyImportedPetStyles() {
+  for (const element of app.querySelectorAll("[data-pet-asset]")) {
+    const assetUrl = element.dataset.petAsset;
+    if (!assetUrl?.startsWith("file://")) continue;
+    const rows = Math.min(16, Math.max(6, Number(element.dataset.petRows) || 9));
+    element.style.backgroundImage = `url("${assetUrl.replaceAll('"', "%22")}")`;
+    element.style.setProperty("--sprite-sheet-rows", `${rows * 100}%`);
   }
 }
 
@@ -308,10 +357,10 @@ function renderMessage(message) {
           : `<span class="user-image-placeholder">▧ ${escapeHtml(image.name || "Image attachment")}</span>`,
       )
       .join("");
-    return `<article class="message message--user"><span class="user-avatar" aria-hidden="true">●</span><div class="user-message-content">${attachments ? `<div class="user-image-attachments">${attachments}</div>` : ""}${message.text ? `<div class="user-bubble">${escapeHtml(message.text)}</div>` : ""}${message.deliveryError ? `<small class="message-delivery-error">${escapeHtml(message.deliveryError)}</small>` : ""}</div></article>`;
+    return `<article class="message message--user"><div class="user-message-content">${attachments ? `<div class="user-image-attachments">${attachments}</div>` : ""}${message.text ? `<div class="user-bubble">${escapeHtml(message.text)}</div>` : ""}${message.deliveryError ? `<small class="message-delivery-error">${escapeHtml(message.deliveryError)}</small>` : ""}</div></article>`;
   }
 
-  return `<article class="answer-card"><span class="answer-crest" aria-hidden="true">✿</span><div class="answer-content"><small>POCKET FAMILIAR <time>${escapeHtml(message.time)}</time></small><p>${escapeHtml(message.text)}</p></div><span class="answer-blossoms" aria-hidden="true">✿<br />❀</span></article>`;
+  return `<article class="answer-card"><div class="answer-content"><small>POCKET FAMILIAR <time>${escapeHtml(message.time)}</time></small><p>${escapeHtml(message.text)}</p></div></article>`;
 }
 
 function renderSettings() {
@@ -328,10 +377,141 @@ function renderSettings() {
         </button>`,
       )
       .join("")}
+      <button class="character-card add-character" data-action="open-pet-catalog"><span class="add-character-icon">＋</span><strong>Browse pet catalog</strong></button>
       <button class="character-card add-character" data-action="add-character"><span class="add-character-icon">＋</span><strong>Create a familiar</strong></button>
     </div>
-    <div class="settings-foot"><span>More character designs can be added later.</span><button data-action="close-settings">Done</button></div>
+    <div class="settings-foot"><span>More character designs can be added later.</span><div class="credits-actions"><button type="button" data-action="open-artwork-credits">Credits</button><button data-action="close-settings">Done</button></div></div>
   </section></div>`;
+}
+
+function renderPetCatalogItems() {
+  const addedIds = new Set(state.characters.map((character) => character.petPackageId).filter(Boolean));
+  const builtInIds = new Set([
+    "codex-orb--legeling",
+    "raiden-shogun--lingxiaotian",
+    "navia--lingxiaotian",
+  ]);
+  const query = petCatalogQuery.trim().toLocaleLowerCase();
+  const filtered = petCatalog.filter((pet) =>
+    [pet.name, pet.id, pet.author, pet.category].some((value) =>
+      String(value ?? "").toLocaleLowerCase().includes(query),
+    ),
+  );
+  const shown = filtered.slice(0, petCatalogVisibleCount);
+  return `${shown.map((pet) => {
+    const alreadyAdded = addedIds.has(pet.id) || builtInIds.has(pet.id);
+    return `<article class="pet-catalog-card">
+      <div class="pet-catalog-preview-frame"><img class="pet-catalog-preview" src="${escapeHtml(pet.previewUrl)}" loading="lazy" alt="${escapeHtml(pet.name)} pet preview" /></div>
+      <div class="pet-catalog-copy"><span class="artwork-slot">${escapeHtml(pet.category)} · V${pet.spriteVersion}</span><strong>${escapeHtml(pet.name)}</strong><span>By ${escapeHtml(pet.author)}</span><span>${escapeHtml(pet.license)}</span>
+        ${pet.description ? `<p>${escapeHtml(pet.description)}</p>` : ""}<a href="${escapeHtml(pet.source)}" data-open-external>Pet page ↗</a>
+      </div>
+      <button type="button" data-install-pet="${escapeHtml(pet.id)}" ${alreadyAdded ? "disabled" : ""}>${alreadyAdded ? "Already added" : "Install"}</button>
+    </article>`;
+  }).join("")}${filtered.length > shown.length ? `<button class="pet-catalog-more" type="button" data-action="show-more-pets">Show more pets (${filtered.length - shown.length} left)</button>` : ""}${filtered.length === 0 ? `<p class="pet-import-empty">No pets match that search.</p>` : ""}`;
+}
+
+function renderPetCatalogDialog() {
+  return `<div class="modal-scrim pet-import-scrim" data-action="close-pet-import">
+    <section class="settings-modal pet-import-dialog" role="dialog" aria-modal="true" aria-labelledby="pet-catalog-title" data-modal>
+      <button class="modal-close" data-action="close-pet-import" aria-label="Close pet catalog">×</button>
+      <div class="modal-eyebrow">AWESOME CODEX PET</div>
+      <h2 id="pet-catalog-title">Browse pet designs</h2>
+      <p class="settings-intro">Preview the artwork, then install it straight into Pocket Familiar. Codex does not need a separate install.</p>
+      <label class="pet-catalog-search-label" for="pet-catalog-search">Search pets</label>
+      <input class="pet-catalog-search" id="pet-catalog-search" type="search" autocomplete="off" placeholder="Name, artist, or category" value="${escapeHtml(petCatalogQuery)}" />
+      ${petCatalogMessage ? `<p class="pet-import-message" role="status">${escapeHtml(petCatalogMessage)}</p>` : ""}
+      <div class="pet-catalog-items">${petCatalog.length ? renderPetCatalogItems() : `<p class="pet-import-empty">Connect to Awesome Codex Pet to browse its catalog.</p>`}</div>
+      <div class="settings-foot"><span>Previews load from the pet site; selected artwork is verified and saved to this app.</span><div class="credits-actions"><button type="button" data-action="refresh-pet-catalog">Refresh</button><button type="button" data-action="close-pet-import">Done</button></div></div>
+    </section>
+  </div>`;
+}
+
+function renderArtworkCredits() {
+  const artworks = [
+    {
+      slot: "Base",
+      name: "Codex orb",
+      spriteId: "codex",
+      creator: "legeling",
+      license: "Non-commercial use only",
+      source: "https://codexpet.top/pets/codex-orb--legeling",
+      description: "Dark orb with silver eyes and a thin rainbow rim.",
+    },
+    {
+      slot: "Ei",
+      name: "Raiden Shogun",
+      spriteId: "raiden",
+      creator: "legeling",
+      license: "CC BY-NC 4.0",
+      source: "https://codexpet.top/pets/raiden-shogun--lingxiaotian",
+      description: "Raiden Shogun fan-art Codex pet.",
+    },
+    {
+      slot: "Navia",
+      name: "Navia",
+      spriteId: "navia",
+      creator: "legeling",
+      license: "CC BY-NC 4.0",
+      source: "https://codexpet.top/pets/navia--lingxiaotian",
+      description: "Navia fan-art Codex pet.",
+    },
+  ];
+  for (const pet of state.characters.filter((character) => character.spriteId === "imported")) {
+    artworks.push({
+      slot: "Imported pet",
+      name: pet.name,
+      spriteId: "imported",
+      asset: pet.asset,
+      spriteRows: pet.spriteRows,
+      creator: pet.creator ?? "Unknown creator",
+      authorUrl: pet.authorUrl,
+      license: pet.license ?? "See source page",
+      source: pet.source,
+      description: pet.description || "Installed from the Codex pet library.",
+    });
+  }
+  return `<div class="modal-scrim" data-action="close-artwork-credits">
+    <section class="settings-modal credits-dialog" role="dialog" aria-modal="true" aria-labelledby="artwork-credits-title" data-modal>
+      <button class="modal-close" data-action="close-artwork-credits" aria-label="Close artwork credits">×</button>
+      <div class="modal-eyebrow">COMMUNITY ARTWORK</div>
+      <h2 id="artwork-credits-title">Installed pets and credits</h2>
+      <p class="settings-intro">Installed pet artwork used in Pocket Familiar, with source and license details.</p>
+      <div class="artwork-credit-grid">
+        ${artworks.map((artwork) => `<article class="artwork-credit-card">
+          <div class="artwork-preview-frame">${artwork.spriteId === "imported" ? renderCharacter(artwork, "credits-pet-sprite") : `<span class="familiar-art familiar-sprite familiar-sprite--${escapeHtml(artwork.spriteId)} credits-pet-sprite" role="img" aria-label="${escapeHtml(artwork.name)} animated preview"></span>`}</div>
+          <div class="artwork-credit-copy"><span class="artwork-slot">${escapeHtml(artwork.slot)}</span><h3>${escapeHtml(artwork.name)}</h3>
+            <p>${escapeHtml(artwork.description)}</p>
+            <p>Artwork by ${escapeHtml(artwork.creator)} · ${escapeHtml(artwork.license)}</p>
+            <a href="${escapeHtml(artwork.source)}" data-open-external>Source and license ↗</a>${artwork.authorUrl ? ` · <a href="${escapeHtml(artwork.authorUrl)}" data-open-external>Artist ↗</a>` : ""}
+          </div>
+        </article>`).join("")}
+      </div>
+      <div class="settings-foot"><span>Artwork by legeling · Awesome Codex Pet.</span><button data-action="close-artwork-credits">Done</button></div>
+    </section>
+  </div>`;
+}
+
+function renderCharacterDialog() {
+  return `<div class="modal-scrim" data-action="close-character-dialog">
+    <section class="settings-modal character-idea-dialog" role="dialog" aria-modal="true" aria-labelledby="character-idea-title" data-modal>
+      <button class="modal-close" data-action="close-character-dialog" aria-label="Close">×</button>
+      <div class="modal-eyebrow">NEW FAMILIAR</div>
+      <h2 id="character-idea-title">Start with a pet idea</h2>
+      <p class="settings-intro">Give your familiar a name or a short idea. You can personalize its look later.</p>
+      <div class="character-idea-preview" aria-label="Default familiar preview">
+        ${renderCharacter(characterPresets[0], "character-idea-icon")}
+        <div><strong>Codex pet</strong><span>Black · default Codex scheme</span></div>
+      </div>
+      <form id="new-character-form">
+        <label class="project-name-label" for="character-idea">Pet idea or name</label>
+        <input id="character-idea" name="name" type="text" maxlength="60" autocomplete="off" placeholder="A moonlit fox" required />
+        <div class="settings-foot project-dialog-actions">
+          <button type="button" data-action="close-character-dialog">Cancel</button>
+          <button type="submit">Add familiar</button>
+        </div>
+      </form>
+    </section>
+  </div>`;
 }
 
 function renderNewProjectDialog() {
@@ -523,7 +703,22 @@ async function setExpanded(expanded) {
   await window.companion.setExpanded(expanded);
 }
 
+document.addEventListener("pointerdown", (event) => {
+  if (!composerMenuOpen || event.target.closest(".composer-add-wrap")) return;
+  composerMenuOpen = false;
+  document.querySelector(".composer-menu")?.remove();
+  document
+    .querySelector('[data-action="toggle-composer-menu"]')
+    ?.setAttribute("aria-expanded", "false");
+});
+
 app.addEventListener("click", async (event) => {
+  const externalLinkTarget = event.target.closest("[data-open-external]");
+  if (externalLinkTarget) {
+    event.preventDefault();
+    await window.companion.openExternal(externalLinkTarget.href);
+    return;
+  }
   const actionTarget = event.target.closest("[data-action]");
   const removeImageTarget = event.target.closest("[data-remove-image]");
   const chatTarget = event.target.closest("[data-chat]");
@@ -532,6 +727,7 @@ app.addEventListener("click", async (event) => {
   const newChatTarget = event.target.closest("[data-project-new-chat]");
   const newChatAfterErrorTarget = event.target.closest("[data-new-chat-after-error]");
   const characterTarget = event.target.closest("[data-character]");
+  const installPetTarget = event.target.closest("[data-install-pet]");
   const approvalTarget = event.target.closest("[data-approval]");
 
   if (removeImageTarget) {
@@ -601,15 +797,114 @@ app.addEventListener("click", async (event) => {
     });
     return;
   }
+  if (installPetTarget) {
+    petCatalogMessage = "Downloading and verifying the selected pet…";
+    render();
+    const result = await window.companion.installPet(installPetTarget.dataset.installPet);
+    if (result?.error) {
+      petCatalogMessage = result.error;
+      render();
+      return;
+    }
+    if (result?.id && !state.characters.some((character) => character.petPackageId === result.id)) {
+      const nextCharacter = {
+        id: `imported-${result.id}`,
+        petPackageId: result.id,
+        name: result.name,
+        icon: "⌘",
+        color: "codex-black",
+        spriteId: "imported",
+        spriteRows: result.spriteRows,
+        asset: result.asset,
+        creator: result.creator,
+        authorUrl: result.authorUrl,
+        source: result.source,
+        license: result.license,
+        category: result.category,
+        description: result.description,
+      };
+      petCatalogOpen = false;
+      petCatalogMessage = "";
+      updateState({
+        ...state,
+        characters: [...state.characters, nextCharacter],
+        activeCharacterId: nextCharacter.id,
+        settingsOpen: true,
+      });
+    }
+    return;
+  }
   if (!actionTarget) return;
 
   const action = actionTarget.dataset.action;
   if (action === "expand") await setExpanded(true);
   if (action === "collapse") await setExpanded(false);
-  if (action === "attach-image") document.querySelector("#image-input")?.click();
+  if (action === "toggle-composer-menu") {
+    composerMenuOpen = !composerMenuOpen;
+    render();
+    document.querySelector('[data-action="toggle-composer-menu"]')?.focus();
+    return;
+  }
+  if (action === "attach-image") {
+    composerMenuOpen = false;
+    render();
+    document.querySelector("#image-input")?.click();
+    return;
+  }
+  if (action === "project-files") {
+    const projectId = actionTarget.dataset.projectFiles;
+    const selectedProject = state.projects.find((item) => item.id === projectId);
+    composerMenuOpen = false;
+    render();
+    if (selectedProject?.cwd) {
+      const error = await window.companion.openProjectFolder(selectedProject.cwd);
+      if (error) {
+        connectionNotice = `Could not open the project folder: ${error}`;
+        render();
+      }
+    } else if (selectedProject) {
+      await chooseProjectFolder(selectedProject.id);
+    }
+  }
   if (action === "maximize") await window.companion.toggleMaximize();
   if (action === "quit") await window.companion.quit();
   if (action === "settings") updateState({ ...state, settingsOpen: true });
+  if (action === "open-pet-catalog" || action === "refresh-pet-catalog") {
+    petCatalogOpen = true;
+    petCatalogMessage = "Loading the pet catalog…";
+    render();
+    const response = await window.companion.listPetCatalog();
+    petCatalog = response?.pets ?? [];
+    petCatalogMessage = response?.error ?? "";
+    petCatalogQuery = "";
+    petCatalogVisibleCount = 36;
+    render();
+    return;
+  }
+  if (action === "close-pet-import") {
+    if (event.target.closest("[data-modal]") && !event.target.closest("button")) return;
+    petCatalogOpen = false;
+    petCatalogMessage = "";
+    render();
+    return;
+  }
+  if (action === "show-more-pets") {
+    petCatalogVisibleCount += 36;
+    render();
+    document.querySelector("[data-action='show-more-pets']")?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  if (action === "open-artwork-credits") {
+    creditsOpen = true;
+    render();
+    return;
+  }
+  if (action === "close-artwork-credits") {
+    if (event.target.closest("[data-modal]") && !event.target.closest("button")) return;
+    creditsOpen = false;
+    render();
+    return;
+  }
   if (action === "add-project") {
     updateState({ ...state, projectDialogOpen: true });
   }
@@ -634,10 +929,25 @@ app.addEventListener("click", async (event) => {
     if (event.target.closest("[data-modal]") && !event.target.closest("button")) return;
     updateState({ ...state, settingsOpen: false });
   }
-  if (action === "add-character") {
-    const name = window.prompt("Name your familiar");
-    if (name) updateState({ ...addCharacter(state, name), settingsOpen: true });
+  if (action === "close-character-dialog") {
+    if (event.target.closest("[data-modal]") && !event.target.closest("button")) return;
+    characterDialogOpen = false;
+    render();
   }
+  if (action === "add-character") {
+    characterDialogOpen = true;
+    render();
+    document.querySelector("#character-idea")?.focus();
+  }
+});
+
+app.addEventListener("input", (event) => {
+  const search = event.target.closest("#pet-catalog-search");
+  if (!search) return;
+  petCatalogQuery = search.value;
+  petCatalogVisibleCount = 36;
+  const items = document.querySelector(".pet-catalog-items");
+  if (items) items.innerHTML = renderPetCatalogItems();
 });
 
 app.addEventListener("change", (event) => {
@@ -676,6 +986,18 @@ app.addEventListener("paste", (event) => {
 });
 
 app.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && creditsOpen) {
+    creditsOpen = false;
+    render();
+    document.querySelector('[data-action="open-artwork-credits"]')?.focus();
+    return;
+  }
+  if (event.key === "Escape" && composerMenuOpen) {
+    composerMenuOpen = false;
+    render();
+    document.querySelector('[data-action="toggle-composer-menu"]')?.focus();
+    return;
+  }
   const prompt = event.target.closest('#composer [name="prompt"]');
   if (
     !prompt ||
@@ -695,6 +1017,16 @@ app.addEventListener("submit", async (event) => {
     event.preventDefault();
     const name = event.target.elements.name.value;
     updateState({ ...addProject(state, name), projectDialogOpen: false });
+    return;
+  }
+  if (event.target.id === "new-character-form") {
+    event.preventDefault();
+    const name = event.target.elements.name.value;
+    const nextState = addCharacter(state, name);
+    if (nextState !== state) {
+      characterDialogOpen = false;
+      updateState({ ...nextState, settingsOpen: true });
+    }
     return;
   }
   if (event.target.id !== "composer") return;

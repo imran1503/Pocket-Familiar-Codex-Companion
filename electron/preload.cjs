@@ -27,6 +27,18 @@ const companionApi = {
   chooseProjectFolder() {
     return ipcRenderer.invoke("companion:choose-project-folder");
   },
+  listPetCatalog() {
+    return ipcRenderer.invoke("companion:list-pet-catalog");
+  },
+  installPet(petId) {
+    return ipcRenderer.invoke("companion:install-pet", petId);
+  },
+  openProjectFolder(folderPath) {
+    return ipcRenderer.invoke("companion:open-project-folder", folderPath);
+  },
+  openExternal(url) {
+    return ipcRenderer.invoke("companion:open-external", url);
+  },
   getWorkspaceRoot() {
     return ipcRenderer.invoke("companion:get-workspace-root");
   },

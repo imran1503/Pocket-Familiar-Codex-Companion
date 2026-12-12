@@ -1,17 +1,27 @@
 export const characterPresets = [
   {
+    id: "codex",
+    name: "Codex",
+    icon: "⌘",
+    color: "codex-black",
+    spriteId: "codex",
+    asset: null,
+  },
+  {
     id: "ei",
     name: "Raiden Ei",
     icon: "✦",
     color: "violet",
-    asset: "assets/raiden-ei-familiar.png",
+    spriteId: "raiden",
+    asset: null,
   },
   {
     id: "navia",
     name: "Navia",
     icon: "✿",
     color: "gold",
-    asset: "assets/navia-familiar.png",
+    spriteId: "navia",
+    asset: null,
   },
 ];
 
@@ -19,7 +29,7 @@ export function createInitialState() {
   return {
     expanded: false,
     activeChatId: null,
-    activeCharacterId: "ei",
+    activeCharacterId: "codex",
     settingsOpen: false,
     projectDialogOpen: false,
     projectVisibilityOpen: false,
@@ -94,8 +104,9 @@ export function addCharacter(state, name, id = `custom-${Date.now()}`) {
   const character = {
     id,
     name: cleanName,
-    icon: cleanName.slice(0, 1).toUpperCase(),
-    color: "mint",
+    icon: "⌘",
+    color: "codex-black",
+    spriteId: "codex",
     asset: null,
   };
   return {
