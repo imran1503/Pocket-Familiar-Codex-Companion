@@ -36,6 +36,15 @@ test("initial state starts without stock projects or chats", () => {
   assert.equal(activeChat(state), null);
   assert.deepEqual(state.projects, []);
   assert.equal(unreadCount(state), 0);
+  assert.equal(state.activeCharacterId, "codex");
+  assert.deepEqual(state.characters[0], {
+    id: "codex",
+    name: "Codex",
+    icon: "⌘",
+    color: "codex-black",
+    spriteId: "codex",
+    asset: null,
+  });
 });
 
 test("adding a character selects it and preserves existing characters", () => {
@@ -44,8 +53,11 @@ test("adding a character selects it and preserves existing characters", () => {
 
   assert.equal(next.characters.length, state.characters.length + 1);
   assert.equal(next.characters.at(-1).name, "Juniper");
+  assert.equal(next.characters.at(-1).icon, "⌘");
+  assert.equal(next.characters.at(-1).color, "codex-black");
+  assert.equal(next.characters.at(-1).spriteId, "codex");
   assert.equal(next.activeCharacterId, "custom-test");
-  assert.equal(state.characters.length, 2);
+  assert.equal(state.characters.length, 3);
 });
 
 test("blank character names are ignored", () => {

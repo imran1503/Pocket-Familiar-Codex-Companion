@@ -30,6 +30,8 @@ let collapsedWindowDrag = null;
 let collapsedWindowPosition = null;
 const codexServer = new CodexAppServer();
 const e2eSentMessages = [];
+const e2eOpenedProjectFolders = [];
+const e2eOpenedExternalUrls = [];
 const e2eMode = !app.isPackaged && process.env.POCKET_FAMILIAR_E2E === "1";
 codexServer.onEvent = (message) => {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -453,6 +455,10 @@ ipcMain.handle("companion:open-project-folder", async (event, folderPath) => {
   } catch {
     return "The project folder is no longer available.";
   }
+  if (e2eMode) {
+    e2eOpenedProjectFolders.push(folderPath);
+    return "";
+  }
   return shell.openPath(folderPath);
 });
 
@@ -466,6 +472,10 @@ ipcMain.handle("companion:open-external", async (event, url) => {
       parsed.protocol !== "https:" ||
       !["codexpet.top", "github.com", "codex-pets.net", "codexpets.net"].includes(parsed.hostname)
     ) return false;
+    if (e2eMode) {
+      e2eOpenedExternalUrls.push(parsed.href);
+      return true;
+    }
     await shell.openExternal(parsed.href);
     return true;
   } catch {
@@ -525,6 +535,14 @@ if (e2eMode) {
   ipcMain.handle("codex:e2e:get-sent-messages", (event) => {
     if (!mainWindow || event.sender !== mainWindow.webContents) return [];
     return structuredClone(e2eSentMessages);
+  });
+  ipcMain.handle("companion:e2e:get-opened-project-folders", (event) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents) return [];
+    return [...e2eOpenedProjectFolders];
+  });
+  ipcMain.handle("companion:e2e:get-opened-external-urls", (event) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents) return [];
+    return [...e2eOpenedExternalUrls];
   });
 }
 

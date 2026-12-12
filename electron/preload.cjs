@@ -65,6 +65,10 @@ const companionApi = {
 if (process.env.POCKET_FAMILIAR_E2E === "1") {
   companionApi.getE2ESentMessages = () =>
     ipcRenderer.invoke("codex:e2e:get-sent-messages");
+  companionApi.getE2EOpenedProjectFolders = () =>
+    ipcRenderer.invoke("companion:e2e:get-opened-project-folders");
+  companionApi.getE2EOpenedExternalUrls = () =>
+    ipcRenderer.invoke("companion:e2e:get-opened-external-urls");
 }
 
 contextBridge.exposeInMainWorld("companion", companionApi);

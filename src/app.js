@@ -930,7 +930,10 @@ app.addEventListener("click", async (event) => {
     updateState({ ...state, settingsOpen: false });
   }
   if (action === "close-character-dialog") {
-    if (event.target.closest("[data-modal]") && !event.target.closest("button")) return;
+    const clickedCloseButton = event.target.closest(
+      'button[data-action="close-character-dialog"]',
+    );
+    if (event.target.closest("[data-modal]") && !clickedCloseButton) return;
     characterDialogOpen = false;
     render();
   }

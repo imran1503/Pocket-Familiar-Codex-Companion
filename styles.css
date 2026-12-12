@@ -398,7 +398,7 @@ button {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  object-position: left bottom;
+  object-position: center bottom;
   filter: drop-shadow(0 8px 15px rgba(9, 5, 19, 0.55));
   pointer-events: none;
   user-select: none;
@@ -407,9 +407,10 @@ button {
   position: absolute;
   z-index: 2;
   bottom: 4px;
-  left: 7px;
+  left: 50%;
   width: min(52%, 124px);
   height: 134px;
+  transform: translateX(-50%);
 }
 .settings-link {
   position: absolute;
