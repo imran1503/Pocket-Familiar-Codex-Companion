@@ -288,24 +288,15 @@ button {
 }
 .project-chat {
   min-height: 34px;
-  grid-template-columns: 9px 21px minmax(0, 1fr) auto;
-  gap: 4px;
-  padding: 3px 5px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 3px 8px;
   border-color: transparent;
   border-radius: 8px;
   background: transparent;
 }
 .project-chat:hover {
   border-color: rgba(229, 170, 230, 0.35);
-}
-.project-chat .chat-status-dot {
-  width: 8px;
-  height: 8px;
-}
-.project-chat .chat-type-icon {
-  width: 21px;
-  height: 21px;
-  font-size: 16px;
 }
 .project-chat .chat-row-copy strong {
   font-size: 13px;
@@ -324,33 +315,6 @@ button {
   box-shadow:
     0 0 0 2px rgba(204, 133, 236, 0.14),
     inset 0 0 18px rgba(198, 126, 222, 0.12);
-}
-.chat-status-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #392444;
-}
-.status-needs-input {
-  background: #f3c952;
-  box-shadow: 0 0 11px rgba(243, 201, 82, 0.35);
-}
-.status-ready {
-  background: #43d1a4;
-  box-shadow: 0 0 11px rgba(67, 209, 164, 0.28);
-}
-.status-running {
-  border: 3px dotted #c778f5;
-  background: transparent;
-  animation: turn 2.5s linear infinite;
-}
-.chat-type-icon {
-  display: grid;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-  color: #e7d9f7;
-  font-size: 18px;
 }
 .chat-row-copy {
   min-width: 0;
@@ -1702,11 +1666,6 @@ button {
     box-shadow: 0 0 0 4px rgba(231, 162, 226, 0.12);
   }
 }
-@keyframes turn {
-  to {
-    transform: rotate(360deg);
-  }
-}
 @media (max-width: 1000px) {
   .app-layout {
     grid-template-columns: 27% minmax(0, 73%);
@@ -1715,8 +1674,8 @@ button {
     padding-inline: 10px;
   }
   .chat-row {
-    grid-template-columns: 9px 22px minmax(0, 1fr) auto;
-    gap: 5px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
     padding-inline: 7px;
   }
   .chat-state {
@@ -1725,11 +1684,6 @@ button {
   }
   .chat-row-copy {
     min-width: 0;
-  }
-  .chat-type-icon {
-    width: 22px;
-    height: 22px;
-    font-size: 16px;
   }
   .answer-card {
     min-height: 220px;
@@ -1780,7 +1734,6 @@ button {
 .project-new-chat-button,
 .project-chevron,
 .project-folder,
-.chat-type-icon,
 .chat-row-copy strong,
 .connection-notice,
 .settings-link,
@@ -1893,10 +1846,6 @@ button {
   background: #262626;
 }
 .project-attention,
-.chat-status-dot,
-.status-needs-input,
-.status-ready,
-.status-running,
 .chat-state--needs-input,
 .chat-state--ready,
 .chat-state--running,
@@ -1906,10 +1855,6 @@ button {
   color: #dedede;
   background: #bdbdbd;
   box-shadow: none;
-}
-.status-running {
-  border-color: #bdbdbd;
-  background: transparent;
 }
 .chat-state--needs-input,
 .chat-state--ready,
@@ -1976,7 +1921,6 @@ button {
 .project-row,
 .project-name,
 .chat-row-copy strong,
-.chat-type-icon,
 .answer-content p,
 .answer-content small,
 .settings-modal h2,
@@ -2019,13 +1963,6 @@ button {
 .project-visibility-footer button:hover {
   background: #d0d0d0;
   color: #111;
-}
-.chat-status-dot.status-ready,
-.chat-status-dot.status-needs-input {
-  background: #bdbdbd;
-}
-.chat-status-dot.status-running {
-  border-color: #bdbdbd;
 }
 .sidebar-character {
   filter: none;

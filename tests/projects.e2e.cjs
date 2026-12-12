@@ -201,6 +201,8 @@ test("projects and chats can be created and persist without stock chats", async 
       .click();
     const newChat = page.locator(".project-chat");
     await newChat.waitFor();
+    assert.equal(await newChat.first().locator(".chat-status-dot, .chat-type-icon").count(), 0);
+    assert.match(await newChat.first().innerText(), /Ready/);
     assert.match(await newChat.getAttribute("class"), /is-active/);
 
     const chatId = await page.evaluate(

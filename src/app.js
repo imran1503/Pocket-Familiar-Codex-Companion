@@ -204,8 +204,6 @@ function renderProject(project) {
 
 function renderChatRow(item) {
   return `<button class="chat-row project-chat ${item.id === state.activeChatId ? "is-active" : ""}" data-chat="${escapeHtml(item.id)}" title="${escapeHtml(item.title)}" aria-label="${escapeHtml(item.title)}, ${escapeHtml(statusLabel(item.status))}">
-    <span class="chat-status-dot status-${escapeHtml(item.status)}"></span>
-    <span class="chat-type-icon" aria-hidden="true">${escapeHtml(item.icon ?? "◇")}</span>
     <span class="chat-row-copy"><strong>${escapeHtml(item.title)}</strong></span>
     <span class="chat-state chat-state--${escapeHtml(item.status)}">${escapeHtml(statusLabel(item.status))}</span>
   </button>`;
